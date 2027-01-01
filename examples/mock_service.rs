@@ -22,7 +22,14 @@ fn main() {
     }
     let cfg = Mutex::new(Config::default());
     let started = Instant::now();
+    // A problem log of its own, only where a test says so.
+    if let Some(dir) = std::env::var_os("AKARI_PROBLEMS") {
+        akari_core::trouble::start(dir.as_ref());
+    }
     akari_core::ipc::serve(move |req| {
+        if let Some(said) = akari_core::trouble::answer(&req) {
+            return said;
+        }
         let mut cfg = cfg.lock().unwrap_or_else(|e| e.into_inner());
         let mut error = None;
         let mut rejected = Vec::new();
@@ -66,6 +73,7 @@ fn main() {
             "config": *cfg,
             "devices": DEVICES,
             "pump_known": true,
+            "crashed": akari_core::trouble::crashed(),
             "unknown": ["Logitech G502 X"],
             "zones": {
                 DEVICES[0]: [{ "name": "Board", "count": 5, "most": 5, "group": 1 }, { "name": "Header 1", "count": 60, "most": 120, "group": 1 }],

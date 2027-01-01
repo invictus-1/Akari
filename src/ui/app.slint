@@ -46,6 +46,7 @@ export struct Tile { label: string, value: string, unit: string }
 export struct CurvePoint { t: float, p: float }
 export struct SensorRow { group: bool, label: string, current: string, min: string, max: string }
 export struct Device { name: string, detail: string, own: string, trouble: string }
+export struct ProblemRow { head: string, what: string, fix: string }
 export struct Part { device: string, index: int, label: string, readout: string, value: float, most: float }
 
 component Label inherits Text {
@@ -379,6 +380,25 @@ component PageHead inherits HorizontalLayout {
     @children
 }
 
+/// One calm line above the page, until somebody has read it.
+component Notice inherits Rectangle {
+    in property <string> text;
+    in property <string> button;
+    callback act();
+    callback leave();
+    border-width: 1px;
+    border-color: Theme.accent;
+    border-radius: 8px;
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        spacing: 12px;
+        Text { text: root.text; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+        Btn { horizontal-stretch: 0; text: root.button; clicked => { root.act(); } }
+        Btn { horizontal-stretch: 0; text: "OK"; clicked => { root.leave(); } }
+    }
+}
+
 component TileView inherits Panel {
     in property <Tile> tile;
     height: 72px;
@@ -622,6 +642,30 @@ export component AppWindow inherits Window {
     // Turned over by src/repaint.rs when Windows has lost the window's picture (see the veil below).
     in-out property <bool> repaint;
 
+    // Updates and problems
+    in property <string> own-version;
+    in property <string> update-text;
+    in property <string> update-button;
+    in property <bool> update-primary;
+    in property <bool> update-bad;
+    in property <bool> update-news;
+    in property <bool> daily: true;
+    in-out property <string> notice-update;
+    in property <bool> crashed;
+    in property <bool> problems-kept;
+    in property <bool> problems-keep;
+    in property <string> problems-note;
+    in property <string> problems-said;
+    in property <[ProblemRow]> problem-rows;
+    in property <string> report;
+    callback update-act();
+    callback update-news-open();
+    callback set-daily(bool);
+    callback problems-copy();
+    callback problems-clear();
+    callback problems-on(bool);
+    callback crash-seen();
+
     callback navigate(int);
     callback start-service();
     callback set-effect(int);
@@ -700,7 +744,7 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     spacing: 2px;
-                    for name[i] in ["Lighting", "Fans", "Sensors", "Devices", "Settings"]: NavItem {
+                    for name[i] in ["Lighting", "Fans", "Sensors", "Devices", "Settings", "Problems"]: NavItem {
                         text: name;
                         active: root.page == i;
                         clicked => { root.navigate(i); }
@@ -752,6 +796,19 @@ export component AppWindow inherits Window {
                         padding-left: 16px;
                         Text { text: root.error-text; color: Theme.ink; wrap: word-wrap; }
                     }
+                }
+
+                if root.notice-update != "": Notice {
+                    text: root.notice-update;
+                    button: "Show";
+                    act => { root.notice-update = ""; root.navigate(4); }
+                    leave => { root.notice-update = ""; }
+                }
+                if root.crashed: Notice {
+                    text: "Akari ended without closing the last time it ran. The Problems page has what is known about it.";
+                    button: "Show";
+                    act => { root.crash-seen(); root.navigate(5); }
+                    leave => { root.crash-seen(); }
                 }
 
                 // ---------- Lighting
@@ -1374,6 +1431,35 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             HorizontalLayout {
                                 spacing: 16px;
+                                Label { text: "UPDATES"; horizontal-stretch: 1; vertical-alignment: center; }
+                                Switch {
+                                    horizontal-stretch: 0;
+                                    text: "Look once a day";
+                                    checked: root.daily;
+                                    toggled(v) => { root.set-daily(v); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    alignment: center;
+                                    Text { text: "Akari " + root.own-version; font-weight: 600; color: Theme.ink; }
+                                    Text { text: root.update-text; color: root.update-bad ? Theme.warn : Theme.ink; wrap: word-wrap; }
+                                }
+                                if root.update-news: Btn { horizontal-stretch: 0; text: "What's new"; clicked => { root.update-news-open(); } }
+                                if root.update-button != "": Btn { horizontal-stretch: 0; text: root.update-button; primary: root.update-primary; clicked => { root.update-act(); } }
+                            }
+                            Caption { text: "Akari asks GitHub for its newest version, while this window is open and never in the background. Nothing is downloaded without a click."; }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                spacing: 16px;
                                 Label { text: "NIGHT SCHEDULE"; horizontal-stretch: 1; vertical-alignment: center; }
                                 if root.night-active: Pill { horizontal-stretch: 0; text: "Dimmed now"; tone: Theme.accent; }
                                 Switch {
@@ -1477,6 +1563,53 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                }
+
+                // ---------- Problems
+                if root.page == 5: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Problems";
+                        subtitle: "What went wrong, where and when, so it is easier to fix.";
+                        if root.problems-kept: Switch {
+                            horizontal-stretch: 0;
+                            text: "Keep a list of problems";
+                            checked: root.problems-keep;
+                            toggled(v) => { root.problems-on(v); }
+                        }
+                    }
+                    Caption { text: "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list."; }
+                    if root.problems-note != "": Panel {
+                        VerticalLayout { padding: 16px; Text { text: root.problems-note; color: Theme.ink; wrap: word-wrap; } }
+                    }
+                    if root.problems-kept: Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            if root.problem-rows.length == 0: Text { text: root.problems-keep ? "The list is empty." : "Recording is off."; color: Theme.ink; }
+                            for p in root.problem-rows: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: p.head; }
+                                Text { text: p.what; color: Theme.ink; font-weight: 600; wrap: word-wrap; }
+                                Text { text: p.fix; color: Theme.ink; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                    if root.problems-kept && root.problem-rows.length > 0: Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Label { text: "REPORT"; horizontal-stretch: 1; vertical-alignment: center; }
+                                Btn { horizontal-stretch: 0; text: "Delete all"; clicked => { root.problems-clear(); } }
+                                Btn { horizontal-stretch: 0; text: "Copy report"; primary: true; clicked => { root.problems-copy(); } }
+                            }
+                            Caption { text: "This is all that gets copied. Paste it wherever you ask for help."; }
+                            Text { text: root.report; font-family: Theme.mono; font-size: 12px; color: Theme.ink; wrap: word-wrap; }
+                        }
+                    }
+                    if root.problems-said != "": Text { text: root.problems-said; color: Theme.ink; wrap: word-wrap; }
                 }
             }
         }

@@ -55,7 +55,7 @@ pub fn system_bus() -> Option<SharedBus> {
 /// Every bus this machine exposes that we can drive.
 pub fn buses() -> Vec<SharedBus> {
     let mut out: Vec<SharedBus> = vec![];
-    for b in crate::nvapi::buses() {
+    for b in crate::gpu::buses() {
         out.push(Arc::new(Mutex::new(Box::new(b))));
     }
     for b in crate::pawnio::buses() {

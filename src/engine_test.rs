@@ -115,7 +115,7 @@ fn a_still_picture_is_quiet_and_a_moving_one_moves() {
 fn an_unplugged_device_is_noticed_and_comes_back_and_hurts_nobody() {
     let ((a, told_a, broken), (b, told_b, _)) = (made("Strip"), made("Fans"));
     let bad = Job { name: "Broken".into(), open: Box::new(|| Err("no answer".into())) };
-    let worse = Job { name: "Worse".into(), open: Box::new(|| panic!("a fault of ours")) };
+    let worse = Job { name: "Worse".into(), open: Box::new(|| std::panic::resume_unwind(Box::new("a fault of ours"))) }; // Without the panic hook, which writes into the problem log another test may be counting in.
     let e = Engine::with(settings(serde_json::json!({ "effect": "rainbow", "step": 1 })), vec![bad, a, worse, b], None).unwrap();
     next(&told_a, &[]);
     // The broken one may get its turn later than the others.

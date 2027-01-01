@@ -3,6 +3,8 @@
 
 use crate::effects::{Effect, Kind, parse_hex, to_hex};
 use crate::engine::Settings;
+use crate::problem_list::Problem;
+use crate::problems::Detail;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -150,6 +152,13 @@ pub fn in_window(from: u32, to: u32, now: u32) -> bool {
 }
 
 /// The local time of day, in minutes after midnight.
+/// Today as "2026-12-31".
+pub fn today() -> String {
+    let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
 pub fn local_minute() -> u32 {
     let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
     unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
@@ -324,6 +333,7 @@ pub fn load() -> Config {
         }
         Err(e) => {
             eprintln!("config.json could not be read ({e}); using defaults for now");
+            crate::trouble::note(Problem::SettingsRead, &e);
             return Config::default();
         }
     };
@@ -341,14 +351,18 @@ pub fn load() -> Config {
             let kept = dir().join("config.bad.json");
             let _ = std::fs::copy(path(), &kept);
             eprintln!("config.json is invalid ({why}); using defaults. The file was copied to {}", kept.display());
+            crate::trouble::note(Problem::SettingsRead, Detail::None);
             Config::default()
         }
     }
 }
 
 pub fn save(c: &Config) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir())?;
-    write_atomic(&path(), &serde_json::to_string_pretty(c).unwrap_or_default())
+    let r = std::fs::create_dir_all(dir()).and_then(|()| write_atomic(&path(), &serde_json::to_string_pretty(c).unwrap_or_default()));
+    if let Err(e) = &r {
+        crate::trouble::note(Problem::SettingsSave, e);
+    }
+    r
 }
 
 /// Writes a whole file or nothing: a temp file beside it, flushed, then renamed over it. A crash

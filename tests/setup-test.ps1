@@ -73,20 +73,34 @@ Say ((Quiet $exe '--service') -eq 0) 'started by hand as a service it just ends'
 Click $T 600 515; Say (Until 20 { [W]::Find('Akari') -ne 0 }) '"Open Akari" opens it'; Say (Until 5 { [W]::Find($T) -eq 0 }) 'and the setup goes'; Start-Sleep 4; Shot 4-akari 'Akari'; Say (Icons 'Akari') 'and in those of its window'
 $log = Get-Content "$env:LOCALAPPDATA\Akari\akari.log" -Raw; Say ($log -match 'Akari starting') 'the helper writes its log'
 
+"-- the problem log"
+# Everything in here runs as an administrator, and there Akari keeps none. So the second person, an ordinary one, has a helper and a window too.
+$mine = "$env:LOCALAPPDATA\Akari\Problems"; Say (-not (Test-Path $mine)) 'an administrator''s helper keeps no log'
+$pl = 'C:\g\local\Akari\Problems'; md C:\g\local, C:\g\roaming -Force | Out-Null
+function Stopped { Get-CimInstance Win32_Process -Filter "Name='akari.exe'" | ? { $_.CommandLine -notmatch '--service' } | % { Stop-Process -Id $_.ProcessId -Force }; Until 5 { -not (Helper) } | Out-Null }
+function Theirs($a) { "@set LOCALAPPDATA=C:\g\local`r`n@set APPDATA=C:\g\roaming`r`n@start `"`" `"$exe`" $a" | Set-Content C:\g\go.cmd -Encoding ASCII; Start-Process cmd -Credential $cred -WorkingDirectory C:\g -WindowStyle Hidden -Wait -ArgumentList '/c C:\g\go.cmd' }
+Stopped; Theirs '--helper'; Say ((Until 15 { Helper }) -and (Until 10 { Test-Path "$pl\open.txt" })) "an ordinary person's does: $((Get-ChildItem $pl -EA 0).Name -join ', ')"
+Stopped; Theirs '--helper'; Say ((Until 15 { Helper }) -and (Until 10 { (Get-Content "$pl\problems.txt" -Raw -EA 0) -match 'code 2 ' })) 'ended from outside, it knows that the next time'
+Theirs ''; Say (Until 20 { [W]::Find('Akari') -ne 0 }) 'their window opens'; Start-Sleep 4; Click 'Akari' 70 299; Start-Sleep 1; Shot 7-problems 'Akari'
+Set-Clipboard 'before'; Click 'Akari' 1112 51; Start-Sleep 2; Click 'Akari' 1078 321; Start-Sleep 1; $clip = Get-Clipboard -Raw; Shot 8-copied 'Akari'
+Say ($clip -match 'code 2,' -and $clip -notmatch "guest2|$([regex]::Escape($env:USERNAME))") "the report reaches the clipboard, without a name: $(($clip -split "`n")[0])"
+
 "-- an update while everything is open"
 $h1 = (Helper).ProcessId; $s1 = (Svc).ProcessId; Remove-ItemProperty $run Akari; $set = "$env:APPDATA\Akari\config.json"; md (Split-Path $set) -Force | Out-Null; '{"brightness": 42}' | Set-Content $set
 $c = Quiet $setup '--quiet'; Say ($c -eq 0) "it ends with 0 ($c)"
 Say (Until 15 { $h = Helper; $h -and $h.ProcessId -ne $h1 -and (Svc).State -eq 'Running' -and (Svc).ProcessId -ne $s1 }) 'the helper and the service are new ones'
+Say (-not (Test-Path "$pl\open.txt")) 'the old one closed in order'; Say (@(Select-String -Path "$pl\problems.txt" -Pattern 'code 2 ').Count -eq 1 -and (Get-Content "$pl\problems.txt" -Raw) -match 'code 2 .* 1x') 'an update does not count as a crash'
 Say ([W]::Find('Akari') -eq 0) 'the old window closed'
 Say (@(Get-ChildItem $dir).Count -eq 1) "no old file is left: $((Get-ChildItem $dir).Name -join ', ')"
 Say (-not (RunLine)) 'not starting with Windows stays that way'; Say ((Get-Content $set -Raw) -match '42') 'the settings are still there'
 Start-Process $exe; Say (Until 20 { [W]::Find('Akari') -ne 0 }) 'it opens after the update'
 
 "-- removing it quietly, as the hub does"
+md $mine -Force | Out-Null; 'x' | Set-Content "$mine\problems.txt"
 $q = (Get-ItemProperty $uninst).QuietUninstallString; $q -match '^"([^"]+)" (.*)$' | Out-Null; $c = Quiet $matches[1] $matches[2]; Say ($c -eq 0) "it ends with 0 ($c)"
 function Gone { -not (Test-Path $dir) -and -not (Test-Path $uninst) -and -not (Svc) -and -not (RunLine) -and -not (Test-Path $lnk) -and -not (Get-Process akari -EA 0) }
 Say (Until 15 { Gone }) "folder, list, service, start, Start menu and programs are gone $(if (-not (Gone)) { "($((Test-Path $dir), (Test-Path $uninst), [bool](Svc), (RunLine), (Test-Path $lnk), (Get-Process akari -EA 0).Id -join ' '))" })"
-Say (Test-Path $set) 'the settings stay'
+Say (Test-Path $set) 'the settings stay'; Say (-not (Test-Path $mine)) 'the problem log does not'
 
 "-- again, without the service, and out through the window"
 $c = Quiet $setup '--quiet'; Say ($c -eq 0 -and (Until 10 { Helper }) -and -not (Svc) -and (RunLine)) "installed without PawnIO: no service ($c)"

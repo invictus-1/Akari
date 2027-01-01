@@ -43,6 +43,7 @@ fn work(mode: Mode, wish: Wish, step: impl FnMut(usize)) -> Option<u32> {
         }
         Mode::Remove if setup::fine(code) => {
             setup::start_with_windows(false);
+            setup::forget_problems();
             if wish.forget {
                 setup::forget();
             }

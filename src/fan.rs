@@ -3,6 +3,8 @@
 //! toward it. Hubs with fans on them are told the level by their worker (`engine`).
 
 use crate::hardware::Machine;
+use crate::problem_list::Problem;
+use crate::problems::Detail;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -182,7 +184,7 @@ fn smooth(prev: f32, now: f32, dt: f32) -> f32 {
 /// Current readings, for `akari-cli temps`.
 pub fn read_temps() -> (Result<f32, String>, Vec<f32>) {
     let cpu = crate::hardware::connect().and_then(|mut m| m.cpu().ok_or_else(|| "read failed".to_string()));
-    (cpu, crate::nvapi::gpu_temps())
+    (cpu, crate::gpu::gpu_temps())
 }
 
 /// Starts fan control. `None` (and fans left alone) without a CPU temperature: driving fans
@@ -224,6 +226,8 @@ pub fn start(stop: Arc<AtomicBool>, curves: &Curves, pump_control: bool) -> Opti
                 eprintln!("[fans] fan control stopped unexpectedly: fans to 100%, the AIO_PUMP header back to the BIOS");
                 s.set_level(100.0);
                 s.status.lock().unwrap_or_else(|e| e.into_inner()).level_pct = 100.0;
+                // On a thread of its own, here and below: the fans never wait for a slow drive.
+                std::thread::spawn(|| crate::trouble::note(Problem::FansStopped, Detail::None));
             }
             // Without this the service gives it back by itself a few seconds later.
             if pump_control && (run.is_err() || s.restore_bios.load(Ordering::SeqCst)) {
@@ -237,7 +241,7 @@ pub fn start(stop: Arc<AtomicBool>, curves: &Curves, pump_control: bool) -> Opti
 
 /// The hottest GPU right now, if any can be read.
 fn gpu_now() -> Option<f32> {
-    crate::nvapi::gpu_temps().into_iter().filter(|g| GPU_PLAUSIBLE.contains(g)).reduce(f32::max)
+    crate::gpu::gpu_temps().into_iter().filter(|g| GPU_PLAUSIBLE.contains(g)).reduce(f32::max)
 }
 
 /// The fan thread's loop: once a second until `stop`.
@@ -290,7 +294,10 @@ fn control(
         };
         if blind != failsafe {
             match blind {
-                Some(what) => eprintln!("[fans] the {what} temperature can't be read: fans to 100% until it can"),
+                Some(what) => {
+                    eprintln!("[fans] the {what} temperature can't be read: fans to 100% until it can");
+                    std::thread::spawn(|| crate::trouble::note(Problem::Blind, Detail::None));
+                }
                 None => println!("[fans] temperatures are readable again: back to the curves"),
             }
             failsafe = blind;

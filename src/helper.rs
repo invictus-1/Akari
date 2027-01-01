@@ -6,8 +6,10 @@
 use crate::config::{self, Config};
 use crate::effects::{Kind, to_hex};
 use crate::engine::{Engine, StopMode};
+use crate::problem_list::Problem;
+use crate::problems::{self, Detail};
 use crate::sensors::Sensors;
-use crate::{board, fan};
+use crate::{board, fan, trouble};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -77,6 +79,8 @@ struct App {
     /// When the engine was last restarted automatically (see RESTART_BUDGET).
     auto_restarts: Vec<Instant>,
     budget_warned: bool,
+    /// Already noted since the devices last started.
+    told: bool,
     ticks: u32,
 }
 
@@ -218,6 +222,7 @@ impl App {
             println!("{}", self.status);
             return self.refresh_tip();
         }
+        self.told = false;
         let settings = self.live_settings();
         let curves = self.cfg.curves();
         match Engine::start(settings, None, self.cfg.fans.then_some(&curves), self.cfg.pump_control) {
@@ -229,6 +234,7 @@ impl App {
             }
             Err(e) => {
                 println!("Engine failed to start: {e}");
+                trouble::note(Problem::NothingStarted, Detail::None);
                 self.status = format!("Not running: {e}");
             }
         }
@@ -255,6 +261,7 @@ impl App {
         if self.auto_restarts.len() >= RESTART_BUDGET {
             if !self.budget_warned {
                 self.budget_warned = true;
+                trouble::note(Problem::TooMany, Detail::None);
                 println!("{why}, but the devices were restarted {RESTART_BUDGET} times in the last 10 minutes: leaving them as they are (Restart devices in the tray menu tries again)");
             }
             return;
@@ -284,6 +291,9 @@ impl App {
             } else if init_failed && self.retry_init {
                 self.retry_init = false;
                 self.auto_restart("A device failed to initialize");
+            } else if (lost || init_failed) && !self.told {
+                self.told = true;
+                trouble::note(if lost { Problem::DeviceLost } else { Problem::DeviceStart }, Detail::None);
             }
             // The night schedule's hours begin or end.
             if self.cfg.night_at(config::local_minute()) != self.night {
@@ -462,12 +472,16 @@ impl App {
             "untried": self.engine.as_ref().map(|e| e.untried()).unwrap_or_default(),
             "zones": self.engine.as_ref().map(|e| e.zones()).unwrap_or_default(),
             "fan": fan,
+            "crashed": trouble::crashed(),
             "version": env!("CARGO_PKG_VERSION"),
         })
     }
 
     /// One request from the UI over the pipe.
     fn ipc(&mut self, req: serde_json::Value) -> serde_json::Value {
+        if let Some(said) = trouble::answer(&req) {
+            return said;
+        }
         match req["cmd"].as_str().unwrap_or("") {
             "state" => self.state_json(),
             "sensors" => {
@@ -664,6 +678,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_ENDSESSION => {
             if wp != 0 {
                 println!("Windows is shutting down");
+                // First: Windows may end Akari before the last device has answered, and that is no crash.
+                problems::finish();
                 with_app(|a| {
                     a.halted = true;
                     a.stop_engine(StopMode::PowerOff);
@@ -724,6 +740,7 @@ pub fn run() {
         return;
     }
     redirect_output();
+    trouble::start(&data_dir());
     *fan::LOG_EVERY.lock().unwrap_or_else(|e| e.into_inner()) = Duration::from_secs(300);
     println!("--- Akari starting (pid {})", std::process::id());
 
@@ -769,6 +786,7 @@ pub fn run() {
             retry_init: true,
             auto_restarts: vec![],
             budget_warned: false,
+            told: false,
             ticks: 0,
         };
         app.start_engine();
@@ -796,5 +814,6 @@ pub fn run() {
             DispatchMessageW(&msg);
         }
     }
+    problems::finish();
     println!("--- Akari exited");
 }

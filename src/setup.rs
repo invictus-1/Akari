@@ -182,6 +182,19 @@ pub fn forget() {
     }
 }
 
+/// The problem log goes with Akari, also when the settings stay: its own three files, then the empty folder.
+pub fn forget_problems() {
+    let Some(d) = std::env::var("LOCALAPPDATA").ok().map(|d| PathBuf::from(d).join("Akari")).filter(|d| plain(d, true)) else { return };
+    let p = d.join("Problems");
+    if !plain(&p, true) {
+        return;
+    }
+    for n in ["problems.txt", "problems.tmp", "open.txt"] {
+        let _ = std::fs::remove_file(p.join(n));
+    }
+    let _ = std::fs::remove_dir(p);
+}
+
 /// A real folder (or file), no link to somewhere else.
 fn plain(p: &Path, folder: bool) -> bool {
     use std::os::windows::fs::MetadataExt;

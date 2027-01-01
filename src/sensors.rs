@@ -98,7 +98,7 @@ impl Sensors {
         let mut push = |group: &str, label: String, value: f32, unit: &'static str| {
             out.push(Reading { group: group.into(), label, value, unit });
         };
-        for g in crate::nvapi::gpu_sensors() {
+        for g in crate::gpu::gpu_sensors() {
             let group = if g.name.is_empty() { "GPU".to_string() } else { g.name.clone() };
             let mut add = |label: &str, v: Option<f32>, unit: &'static str| {
                 if let Some(v) = v {

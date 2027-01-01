@@ -11,6 +11,8 @@ slint::include_modules!();
 mod repaint;
 #[path = "../setup_window.rs"]
 mod setup_window;
+#[path = "../updates.rs"]
+mod updates;
 
 use akari_core::effects::{Clock, Effect, Kind, parse_hex, to_hex};
 use akari_core::ipc::Client;
@@ -41,6 +43,9 @@ const CURVE_CAPTIONS: [&str; 3] = [
 enum Tag {
     State,
     Sensors,
+    Problems,
+    /// Nobody waits for the answer.
+    Quiet,
 }
 
 #[derive(Default)]
@@ -271,6 +276,7 @@ fn render(ui: &AppWindow) {
             ui.set_svc_sub(a.state["status"].as_str().unwrap_or("").into());
         }
         ui.set_error_text(a.error.as_str().into());
+        ui.set_crashed(a.state["crashed"].as_bool().unwrap_or(false));
         if !a.connected || c.is_null() {
             return;
         }
@@ -700,10 +706,19 @@ fn profile_cmd(cmd: &str, name: &str) {
 }
 
 fn on_reply(ui: &AppWindow, tag: Tag, reply: Value) {
+    match tag {
+        Tag::Problems => return updates::problems(ui, &reply),
+        Tag::Quiet => return,
+        _ => {}
+    }
     // A refused request (a profile limit, say) still carries the state; only a reply without it
     // means the service isn't there.
     let error = reply["error"].as_str().map(str::to_string);
     let ok = error.is_none() || reply.get("config").is_some();
+    let back = with(|a| ok && !a.connected);
+    if back && ui.get_page() == 5 {
+        send(json!({ "cmd": "problems" }), Tag::Problems);
+    }
     with(|a| {
         a.connected = ok;
         match error {
@@ -739,6 +754,7 @@ fn on_reply(ui: &AppWindow, tag: Tag, reply: Value) {
                     *e = (e.0.min(v), e.1.max(v));
                 }
             }
+            Tag::Problems | Tag::Quiet => {}
         }
     });
     render(ui);
@@ -757,7 +773,8 @@ fn theme(ui: &AppWindow) -> &'static str {
 }
 
 fn save_prefs(ui: &AppWindow) {
-    let v = json!({ "theme": theme(ui), "page": ui.get_page() });
+    let mut v = json!({ "theme": theme(ui), "page": ui.get_page() });
+    updates::prefs(ui, &mut v);
     let _ = std::fs::create_dir_all(akari_core::config::dir());
     let _ = std::fs::write(prefs_path(), v.to_string());
 }
@@ -853,16 +870,19 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    updates::watch_crashes();
     let ui = AppWindow::new()?;
     ui.set_app_icon(icon(1.0));
     ui.set_presets(model(PRESETS.iter().map(|h| color(h)).collect()));
     ui.set_effects(model(Kind::ALL.iter().map(|k| slint::SharedString::from(k.label())).collect()));
     ui.set_targets(strings(&["All devices".to_string()]));
-    if let Ok(p) = std::fs::read_to_string(prefs_path()).map(|t| serde_json::from_str::<Value>(&t).unwrap_or_default()) {
+    let p = std::fs::read_to_string(prefs_path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+    {
         let saved = THEMES.iter().position(|t| p["theme"].as_str() == Some(t));
         ui.global::<Theme>().set_picked(saved.unwrap_or(0) as i32);
-        ui.set_page(p["page"].as_i64().unwrap_or(0).clamp(0, 4) as i32);
+        ui.set_page(p["page"].as_i64().unwrap_or(0).clamp(0, 5) as i32);
     }
+    updates::start(&ui, &p);
 
     // Pipe worker: requests in order, replies delivered back on the UI thread.
     let (tx, rx) = mpsc::channel::<(Value, Tag)>();
@@ -927,7 +947,9 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_with_windows(akari_core::setup::starts_with_windows());
     let w = ui.as_weak();
     ui.on_set_with_windows(move |on| {
-        akari_core::setup::start_with_windows(on);
+        if !akari_core::setup::start_with_windows(on) {
+            updates::tell(akari_core::problem_list::Problem::Autostart, 0);
+        }
         w.unwrap().set_with_windows(akari_core::setup::starts_with_windows());
     });
     ui.on_open_setup(|| {
@@ -942,6 +964,9 @@ fn main() -> Result<(), slint::PlatformError> {
         save_prefs(&ui);
         if p == 1 || p == 2 {
             send(json!({ "cmd": "sensors" }), Tag::Sensors);
+        }
+        if p == 5 {
+            send(json!({ "cmd": "problems" }), Tag::Problems);
         }
         render(&ui);
     });
@@ -1208,6 +1233,7 @@ fn main() -> Result<(), slint::PlatformError> {
         *n += 1;
         if *n % 2 == 0 {
             send(json!({ "cmd": "state" }), Tag::State);
+            updates::daily(&ui);
         }
         if matches!(ui.get_page(), 1 | 2) {
             send(json!({ "cmd": "sensors" }), Tag::Sensors);
@@ -1219,6 +1245,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     send(json!({ "cmd": "state" }), Tag::State);
     send(json!({ "cmd": "sensors" }), Tag::Sensors);
+    send(json!({ "cmd": "problems" }), Tag::Problems);
     render(&ui);
     ui.show()?;
     // The real window exists only once the event loop runs, so this waits for it.
