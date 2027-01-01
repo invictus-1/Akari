@@ -2,10 +2,10 @@
 //! at the front with the logo on the lid (ALC). In the Raider 16 of 2026 one controller has both.
 //!
 //! How they talk is from the OpenRGB project: MSILaptopController.cpp, MSILaptopControllerDetect.cpp
-//! and RGBController_MSILaptop.cpp, SPDX-License-Identifier: GPL-2.0-or-later. That the
-//! Raider 16's keyboard takes the messages for the bar too is from msi-lightbar-linux, Copyright (c)
-//! 2026 fenyx, MIT. It sends one more message (09) whose meaning nobody gives, so that one is left
-//! out. Nothing of all this is saved in the laptop.
+//! and RGBController_MSILaptop.cpp, SPDX-License-Identifier: GPL-2.0-or-later. The
+//! numbers of the Raider 16 Max's bar and lid light, and how blue that one is, are from RaiderRGB,
+//! Copyright (c) 2026 tokenrippers, MIT. Message 09 saves the colors in the laptop, so it is never
+//! sent, and 0E changes what the laptop shows on its own, so the Raider 16 doesn't get that either.
 
 use super::known::{Family, Model, Seen};
 use super::{AnyWire, Color, Light, Wire};
@@ -17,9 +17,13 @@ const BAR: u16 = 1;
 /// The logo, then a bar of 52.
 const LONG_BAR: u16 = 2;
 const LONG: u8 = 53;
-/// The keyboard, then the logo and a bar of 54.
+/// The keyboard, whose controller has the bar and the light on the lid as six more keys.
 const BOTH: u16 = 3;
-const BOTH_BAR: u8 = 55;
+/// The bar from left to right.
+const ZONES: [u8; 5] = [141, 142, 143, 144, 145];
+const LID: u8 = 140;
+/// The light on the lid is bluish: this much of each color looks like the same one on the keys.
+const LID_WHITE: [u16; 3] = [255, 200, 160];
 
 const fn model(product: u16, name: &'static str, kind: u16) -> Model {
     Model { vendor: 0x1038, product, interface: Some(0), page: None, usage: None, name, kind }
@@ -55,8 +59,6 @@ const SIZE: usize = 525;
 /// The keyboard doesn't look at more than about a hundred colors in one message.
 const AT_ONCE: usize = 64;
 const AT_ONCE_LONG: usize = 30;
-/// How the message for the bar ends on the Raider 16.
-const END: [u8; 2] = [0x08, 0x39];
 /// A picture that stays the same is told again only this often.
 const REMIND: Duration = Duration::from_secs(1);
 
@@ -79,7 +81,7 @@ fn open(wire: AnyWire, model: &Model, _: &Seen, _: &[u8]) -> Result<Box<dyn Ligh
         BAR => vec![(0, (0.0, 1.0)), (1, (0.5, 1.0)), (2, (1.0, 1.0)), (3, (0.5, 0.0))],
         LONG_BAR => bar(LONG).collect(),
         // The bar is in front of the last row of keys.
-        _ => keys(0.85).chain(bar(BOTH_BAR)).collect(),
+        _ => keys(0.85).chain(ZONES.iter().enumerate().map(|(i, &z)| (z, (i as f32 / 4.0, 1.0)))).chain([(LID, (0.5, 0.0))]).collect(),
     };
     Ok(Box::new(MsiLaptop { wire, kind: model.kind, lights, sent: None }))
 }
@@ -99,29 +101,20 @@ impl MsiLaptop {
         Ok(())
     }
 
-    /// On the Raider 16 the number of lights in a message must never be 11, 24, 36 or 42: it would
-    /// take that for a part of the keyboard and turn it dark. 30 and 25 are fine.
     fn long_bar(&mut self, named: &[(u8, Color)]) -> Result<(), String> {
-        let parts = named.chunks(AT_ONCE_LONG).count();
-        for (i, part) in named.chunks(AT_ONCE_LONG).enumerate() {
+        for part in named.chunks(AT_ONCE_LONG) {
             let mut m = [0; SIZE];
             (m[1], m[3]) = (0x0E, part.len() as u8);
             for (at, (id, c)) in m[5..].chunks_exact_mut(12).zip(part) {
                 at[..3].copy_from_slice(c);
                 (at[9], at[11]) = (1, *id);
             }
-            if self.kind == BOTH {
-                m[SIZE - 2..].copy_from_slice(&END);
-            }
             self.wire.set_feature(&m)?;
-            // Now show it: the Raider 16 after each message, the others once at the end.
-            if self.kind == BOTH || i + 1 == parts {
-                let mut m = [0; 65];
-                (m[1], m[3]) = (0x0D, 0x02);
-                self.wire.write(&m)?;
-            }
         }
-        Ok(())
+        // Now show it.
+        let mut m = [0; 65];
+        (m[1], m[3]) = (0x0D, 0x02);
+        self.wire.write(&m)
     }
 }
 
@@ -137,16 +130,13 @@ impl Light for MsiLaptop {
             return Ok(());
         }
         self.sent = None;
-        let named: Vec<(u8, Color)> = self.lights.iter().map(|l| l.0).zip(all.iter().copied()).collect();
-        match self.kind {
-            LONG_BAR => self.long_bar(&named)?,
-            BOTH => {
-                let (keys, bar) = named.split_at(named.len() - BOTH_BAR as usize);
-                self.keys(keys)?;
-                self.long_bar(bar)?;
+        let mut named: Vec<(u8, Color)> = self.lights.iter().map(|l| l.0).zip(all.iter().copied()).collect();
+        if self.kind == BOTH {
+            for (_, c) in named.iter_mut().filter(|n| n.0 == LID) {
+                *c = std::array::from_fn(|i| (c[i] as u16 * LID_WHITE[i] / 255) as u8);
             }
-            _ => self.keys(&named)?,
         }
+        if self.kind == LONG_BAR { self.long_bar(&named)? } else { self.keys(&named)? }
         self.sent = Some((all, Instant::now()));
         Ok(())
     }
@@ -222,26 +212,20 @@ mod tests {
     }
 
     #[test]
-    fn the_raider_16_gets_keys_and_bar() {
+    fn the_raider_16_gets_bar_and_lid_as_six_more_keys() {
         let (t, mut l) = start(0x1167);
-        assert_eq!(l.spots().len(), 102 + 55);
+        assert_eq!(l.spots().len(), 102 + 6);
         assert!(l.spots().iter().all(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)));
         let mut colors = vec![[7; 3]; 102];
-        colors.extend((0..55).map(|i| [i, 100, 200]));
+        colors.extend([[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15], [255; 3]]);
         l.show(&colors).unwrap();
         let t = t.lock().unwrap();
-        let ways: Vec<(Way, [u8; 4])> = t.log.iter().map(|(w, m)| (*w, [m[0], m[1], m[2], m[3]])).collect();
-        let (f, w) = (Way::Feature, Way::Write);
-        assert_eq!(ways, [(f, [0, 0x0C, 0, 0x66]), (f, [0, 0x0C, 0, 0x66]), (f, [0, 0x0E, 0, 30]), (w, [0, 0x0D, 0, 2]), (f, [0, 0x0E, 0, 25]), (w, [0, 0x0D, 0, 2])]);
-        let sent = t.sent(f);
-        // The logo is light 0, the bar ends with 54.
-        assert_eq!(sent[2][5..29], [0, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 1]);
-        assert_eq!(sent[3][5 + 24 * 12..5 + 25 * 12], [54, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 54]);
-        for m in &sent[2..] {
-            assert_eq!((m.len(), &m[523..]), (525, &[0x08, 0x39][..]));
-            assert!(![11, 24, 36, 42].contains(&m[3]));
-        }
-        assert!(sent[3][5 + 25 * 12..523].iter().all(|b| *b == 0));
+        // Only the message for live colors, in two parts: nothing that saves or changes an effect.
+        assert_eq!(t.log.len(), 2);
+        assert!(t.log.iter().all(|(w, m)| *w == Way::Feature && m.len() == 525 && m[..5] == [0, 0x0C, 0, 0x66, 0]));
+        let at = 5 + 38 * 4;
+        assert_eq!(t.log[1].1[at..at + 24], [141, 1, 2, 3, 142, 4, 5, 6, 143, 7, 8, 9, 144, 10, 11, 12, 145, 13, 14, 15, 140, 255, 200, 160]);
+        assert_eq!(t.log[1].1[at + 24..at + 28], [0xFF, 0, 0, 0]);
     }
 
     #[test]

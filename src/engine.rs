@@ -345,9 +345,10 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
     let mut light = match (job.open)() {
         Ok(l) => l,
         Err(e) => {
-            shared.init_failed.store(true, Ordering::SeqCst);
             eprintln!("[{name}] couldn't be started: {e}");
             held(&shared.troubles).insert(name, e);
+            // Last: whoever sees this looks for the reason at once.
+            shared.init_failed.store(true, Ordering::SeqCst);
             return;
         }
     };
