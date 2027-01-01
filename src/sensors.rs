@@ -5,7 +5,6 @@
 use crate::words::key;
 use crate::fan::FanShared;
 use crate::pawnio::CpuTemp;
-use crate::smbus::SharedBus;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -30,12 +29,9 @@ struct Drive {
     name: String,
 }
 
-/// What needs an administrator: processor, memory and mainboard.
+/// What needs an administrator: processor and mainboard.
 pub struct BoardSensors {
     cpu: Option<CpuTemp>,
-    bus: Option<SharedBus>,
-    /// SPD5118 hub addresses (one per DDR5 stick), 0x50–0x57.
-    spd: Vec<u8>,
     superio: Option<crate::board::SuperIo>,
     ec: Option<crate::board::AsusEc>,
 }
@@ -44,9 +40,7 @@ impl BoardSensors {
     /// Finds what can be read.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        let bus = crate::smbus::system_bus();
-        let spd = bus.as_ref().map(spd5118_hubs).unwrap_or_default();
-        Self { cpu: CpuTemp::open().ok(), bus, spd, superio: crate::board::SuperIo::open().ok(), ec: crate::board::AsusEc::open().ok() }
+        Self { cpu: CpuTemp::open().ok(), superio: crate::board::SuperIo::open().ok(), ec: crate::board::AsusEc::open().ok() }
     }
 
     pub fn read(&self) -> Vec<Reading> {
@@ -60,13 +54,6 @@ impl BoardSensors {
             }
             for (ccd, t) in cpu.ccd_temps() {
                 push("CPU", format!("CCD{ccd} (Tdie)"), t, "°C");
-            }
-        }
-        if let Some(bus) = &self.bus {
-            for (i, &addr) in self.spd.iter().enumerate() {
-                if let Some(t) = spd5118_temp(bus, addr) {
-                    push("Memory", format!("DIMM {} (0x{addr:02X})", i + 1), t, "°C");
-                }
             }
         }
         out.extend(self.ec.iter().flat_map(|ec| ec.readings()).chain(self.superio.iter().flat_map(|s| s.readings())));
@@ -160,30 +147,6 @@ pub fn table(readings: &[Reading]) -> String {
     s
 }
 
-// DDR5: each DIMM's SPD5118 hub carries a temperature sensor (JEDEC; Linux `spd5118` driver).
-// MR0/MR1 = 0x51 0x18 identify the hub; MR26 bit 0 = sensor disabled; MR49/MR50 = temperature,
-// bits 12:2 two's complement in 0.25 °C steps.
-
-fn spd5118_hubs(bus: &SharedBus) -> Vec<u8> {
-    let mut b = bus.lock().unwrap_or_else(|e| e.into_inner());
-    (0x50..=0x57)
-        .filter(|&a| {
-            b.read_byte_data(a, 0x00) == Ok(0x51)
-                && b.read_byte_data(a, 0x01) == Ok(0x18)
-                && b.read_byte_data(a, 0x1A).is_ok_and(|cfg| cfg & 1 == 0)
-        })
-        .collect()
-}
-
-fn spd5118_temp(bus: &SharedBus, addr: u8) -> Option<f32> {
-    let mut b = bus.lock().unwrap_or_else(|e| e.into_inner());
-    let lo = b.read_byte_data(addr, 0x31).ok()? as u16;
-    let hi = b.read_byte_data(addr, 0x32).ok()? as u16;
-    let raw = (((hi << 8) | lo) >> 2) & 0x7FF;
-    let v = if raw & 0x400 != 0 { raw as i32 - 0x800 } else { raw as i32 };
-    Some(v as f32 * 0.25)
-}
-
 // Drives: IOCTL_STORAGE_QUERY_PROPERTY with StorageDeviceTemperatureProperty (NVMe and most SATA).
 
 fn open_drives() -> Vec<Drive> {
@@ -252,7 +215,7 @@ fn drive_name(h: HANDLE) -> Option<String> {
 
 /// Names in the readings that aren't a maker's. They travel in English and are translated where they are shown.
 pub const NAMES: &[&str] = &[
-    key("Core"), key("Hot spot"), key("Memory junction"), key("Fan"), key("Fan {n}"), key("Fan {n} speed"), key("Load"), key("Memory"), key("Drives"), key("Drive {n}"), key("Fans"),
+    key("Core"), key("Hot spot"), key("Memory junction"), key("Fan"), key("Fan {n}"), key("Fan {n} speed"), key("Load"), key("Drives"), key("Drive {n}"), key("Fans"),
     key("Fan control level"), key("Motherboard"), key("Motherboard fans"), key("CMOS battery"), key("CPU package"), key("CPU_Opt fan"),
     // The two plain themes; the other eight keep their Japanese names.
     key("Dark"), key("Light"),

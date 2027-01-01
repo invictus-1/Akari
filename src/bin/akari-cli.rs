@@ -4,7 +4,7 @@
 use akari_core::effects::{Effect, Kind, parse_hex};
 use akari_core::engine::{self, Engine, Settings, StopMode};
 use akari_core::lights::{self, Light};
-use akari_core::{config, fan, memory, sensors, smbus};
+use akari_core::{config, fan, gate, memory, pawnio, sensors};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -115,29 +115,41 @@ fn try_memory(what: &str) -> Result<()> {
     if engine::old_app_runs() {
         bail!("RGB Lighting System is still running. Exit it beside the clock first.");
     }
-    let bus = smbus::system_bus().ok_or_else(|| anyhow!("the memory's bus can't be reached: this needs an administrator and PawnIO"))?;
-    let (places, together) = memory::look(&bus);
-    let at = |p: &[u8]| p.iter().map(|a| format!("{a:02X}")).collect::<Vec<_>>().join(", ");
-    println!("Light chips at: {}. Waiting for addresses: {}.", if places.is_empty() { "none".into() } else { at(&places) }, if together { "yes" } else { "no" });
+    let mut gate = pawnio::memory_gate().map_err(|e| anyhow!("the memory's bus can't be reached: {e}"))?;
     if what == "look" {
+        let found = memory::look(&mut gate).map_err(|e| anyhow!("stopped: {e}. Nothing was written to them."))?;
+        println!("Light chips at {found:02X?}; expected at {:02X?}. Nothing was written to them.", gate::PLACES);
         return Ok(());
     }
-    if together || places.is_empty() {
-        bail!("Nothing was written: that isn't what we expected.");
+    // Windows ends the program as soon as this returns when its window is closed, so it waits for the end.
+    unsafe extern "system" fn ended(_: u32) -> i32 {
+        STOP.store(true, Ordering::SeqCst);
+        let from = Instant::now();
+        while !DONE.load(Ordering::SeqCst) && from.elapsed() < Duration::from_millis(4500) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        1
     }
-    let (mut m, found) = memory::Memory::open(&bus);
-    println!("{found:?}");
-    if found.sticks.is_empty() || !found.strange.is_empty() {
-        bail!("No color was sent: that isn't what we expected.");
+    static STOP: AtomicBool = AtomicBool::new(false);
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(ended), 1) } == 0 {
+        bail!("Windows wouldn't tell when this is closed. Nothing was sent.");
     }
-    let lights = m.spots().len();
-    let shown = m.show(&vec![[255, 0, 0]; lights]);
+    // One stick first.
+    let at = gate::PLACES[0];
+    let mut m = memory::Memory::open(gate, &[at]).map_err(|e| anyhow!("No color was sent: {e}"))?;
+    println!("The light chip at {at:02X} is the kind we know.");
+    let shown = if STOP.load(Ordering::SeqCst) { Ok(()) } else { m.show(&vec![[255, 0, 0]; m.spots().len()]) };
     if shown.is_ok() {
-        println!("Red for ten seconds.");
-        std::thread::sleep(Duration::from_secs(10));
+        println!("One stick is red for ten seconds.");
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_secs(10) && !STOP.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     let back = m.release();
-    println!("Its own effect again: {}.", if back.is_ok() { "yes" } else { "no" });
+    println!("{}", if back.is_ok() { "The stick was told to show its own effect again. If it stays red, that goes when the PC has been switched off completely." } else { "The stick could not be told to show its own effect again. It does when the PC has been switched off completely." });
+    DONE.store(true, Ordering::SeqCst);
     shown.and(back).map_err(|e| anyhow!(e))
 }
 

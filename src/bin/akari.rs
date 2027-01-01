@@ -563,7 +563,7 @@ fn render(ui: &AppWindow) {
             });
         }
         ui.set_sensors_empty(
-            if rows.is_empty() { tr("No sensors yet. Processor and memory need PawnIO and Akari's temperature service: Settings, Change the setup.") } else { "" }.into(),
+            if rows.is_empty() { tr("No sensors yet. The processor needs PawnIO and Akari's temperature service: Settings, Change the setup.") } else { "" }.into(),
         );
         if a.changed("sensor_rows", &rows) {
             refill(ui.get_sensor_rows(), rows, |m| ui.set_sensor_rows(m));

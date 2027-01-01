@@ -41,7 +41,7 @@ fn main() {
                     r("CPU", "CPU (Tctl)", 58.0 + 4.0 * (t / 6.0).sin(), "°C"), r("CPU", "CCD 1", 52.5, "°C"),
                     r("GeForce RTX 5080", "Core", 47.0, "°C"), r("GeForce RTX 5080", "Memory junction", 58.0, "°C"), r("GeForce RTX 5080", "Fan 1", 980.0, "rpm"), r("GeForce RTX 5080", "Load", 23.0, "%"),
                     r("Motherboard", "CMOS battery", 3.1, "V"), r("Motherboard fans", "CPU_FAN", 890.0, "rpm"), r("Motherboard fans", "Header 2", 760.0, "rpm"),
-                    r("Memory", "DIMM 1", 41.5, "°C"), r("Drives", "NVMe SSD", 44.0, "°C"),
+                    r("Drives", "NVMe SSD", 44.0, "°C"),
                 ] });
             }
             "set_config" => {

@@ -19,7 +19,7 @@ const AGAIN: Duration = Duration::from_secs(30);
 pub trait Machine: Send {
     /// The processor in °C.
     fn cpu(&mut self) -> Option<f32>;
-    /// Processor, memory and mainboard.
+    /// Processor and mainboard.
     fn readings(&mut self) -> Vec<Reading>;
     /// The pump header at this speed.
     fn pump(&mut self, percent: f32) -> Result<(), String>;

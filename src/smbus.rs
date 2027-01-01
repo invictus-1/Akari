@@ -1,13 +1,10 @@
-//! SMBus / I2C buses: what a bus can do, whoever provides it.
-
-use std::sync::{Arc, Mutex};
+//! The I2C buses of graphics cards: what a bus can do, whoever provides it. The mainboard's, where the
+//! memory sits, isn't one of them: see `gate.rs`.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BusKind {
     /// NVIDIA GPU I2C via NVAPI.
     Nvidia,
-    /// Motherboard SMBus (RAM, some boards).
-    System,
 }
 
 #[derive(Debug, Clone)]
@@ -43,23 +40,4 @@ pub trait Bus: Send {
     /// Raw I2C: bytes with no register.
     fn i2c_write(&mut self, addr: u8, data: &[u8]) -> Result<(), i32>;
     fn i2c_read(&mut self, addr: u8, len: usize) -> Result<Vec<u8>, i32>;
-}
-
-pub type SharedBus = Arc<Mutex<Box<dyn Bus>>>;
-
-/// The mainboard's bus.
-pub fn system_bus() -> Option<SharedBus> {
-    crate::pawnio::buses().into_iter().find(|b| b.info().kind == BusKind::System).map(|b| Arc::new(Mutex::new(Box::new(b) as _)))
-}
-
-/// Every bus this machine exposes that we can drive.
-pub fn buses() -> Vec<SharedBus> {
-    let mut out: Vec<SharedBus> = vec![];
-    for b in crate::gpu::buses() {
-        out.push(Arc::new(Mutex::new(Box::new(b))));
-    }
-    for b in crate::pawnio::buses() {
-        out.push(Arc::new(Mutex::new(Box::new(b))));
-    }
-    out
 }

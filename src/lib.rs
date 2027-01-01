@@ -7,6 +7,7 @@ pub mod config;
 pub mod effects;
 pub mod engine;
 pub mod fan;
+pub mod gate;
 pub mod gpu;
 pub mod hardware;
 pub mod helper;

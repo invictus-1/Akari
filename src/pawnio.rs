@@ -1,23 +1,37 @@
 //! Motherboard SMBus (AMD FCH, PIIX4-compatible) through the PawnIO driver and its SmbusPIIX4
-//! module. Mirrors OpenRGB's i2c_smbus_pawnio: one handle per port, `ioctl_smbus_xfer` with
-//! Linux i2c-dev protocol numbers, and the system-wide SMBus mutex around every transfer so
-//! hardware monitors (HWiNFO, LibreHardwareMonitor) never collide with us on the bus.
+//! module. Mirrors OpenRGB's i2c_smbus_pawnio: `ioctl_smbus_xfer` with Linux i2c-dev protocol numbers,
+//! and the system-wide SMBus mutex, which the other programs that read sensors take too. What may be
+//! sent is decided in `gate.rs`, and only there: this file sends nothing but a `Pass`.
 
-use crate::smbus::{Bus, BusInfo, BusKind};
+use crate::gate::{Gate, Hold, Pass, What, Wires};
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::HANDLE;
 
 const MODULE: &[u8] = include_bytes!("../modules/SmbusPIIX4.bin");
 const MUTEX_NAME: &str = "Global\\Access_SMBUS.HTP.Method";
 
-// Linux i2c-dev transfer types (the only ones SmbusPIIX4 accepts).
-const QUICK: u64 = 0;
-const BYTE: u64 = 1;
+// Linux i2c-dev transfer types.
 const BYTE_DATA: u64 = 2;
 const WORD_DATA: u64 = 3;
-const BLOCK_DATA: u64 = 5;
 const WRITE: u64 = 0;
 const READ: u64 = 1;
+/// What PawnIO's library makes of the module's STATUS_NO_SUCH_DEVICE, nobody answered: Windows' error 433.
+const NOBODY: u32 = 0x8007_01B1;
+
+/// A `Pass` as the module wants it: address, read or write, command, kind, data.
+fn cells(pass: &Pass) -> [u64; 5] {
+    let (way, command, kind, data) = match pass.what() {
+        What::Read(c) => (READ, c, BYTE_DATA, 0),
+        What::Byte(c, v) => (WRITE, c, BYTE_DATA, v as u64),
+        What::Word(c, v) => (WRITE, c, WORD_DATA, v as u64),
+    };
+    [pass.at() as u64, way, command as u64, kind, data]
+}
+
+/// What the module's error means for the gate.
+fn fault(hr: u32) -> Option<String> {
+    (hr != NOBODY).then(|| format!("the bus reported 0x{hr:08X}"))
+}
 
 type Open = unsafe extern "system" fn(*mut HANDLE) -> i32;
 type Load = unsafe extern "system" fn(HANDLE, *const u8, usize) -> i32;
@@ -65,176 +79,119 @@ pub fn installed() -> bool {
     api().is_some()
 }
 
-pub struct PiixBus {
+/// The mainboard's SMBus, port 0, where the memory sits.
+pub struct Piix {
     handle: usize,
     mutex: usize,
     api: &'static Api,
-    info: BusInfo,
+    /// Time asleep up to when this was opened.
+    asleep: u64,
 }
 
-/// The FCH's main SMBus (port 0), where the DIMMs sit. Empty when PawnIO is missing, Akari is not
-/// elevated, or the chipset isn't a supported AMD FCH (the module refuses to load).
-pub fn buses() -> Vec<PiixBus> {
-    let Some(api) = api() else {
-        eprintln!("note: PawnIO is not installed; motherboard SMBus (RAM) is unavailable");
-        return vec![];
-    };
-    match PiixBus::open(api, 0) {
-        Ok(b) => vec![b],
-        Err(e) => {
-            eprintln!("note: motherboard SMBus unavailable ({e})");
-            vec![]
-        }
-    }
+/// The gate to the mainboard's SMBus. Fails without PawnIO, without an administrator and on a chipset that
+/// isn't AMD's. Opening it sends nothing to anybody on the bus.
+pub fn memory_gate() -> Result<Gate<Piix>, String> {
+    Ok(Gate::new(Piix::open()?))
 }
 
-impl PiixBus {
-    fn open(api: &'static Api, port: u8) -> Result<Self, String> {
+impl Piix {
+    fn open() -> Result<Self, String> {
+        let api = api().ok_or("PawnIO is not installed")?;
         let mut h: HANDLE = std::ptr::null_mut();
         match unsafe { (api.open)(&mut h) } {
             0 => {}
-            hr if hr as u32 == 0x80070005 => return Err("access denied — run Akari as administrator".into()),
+            hr if hr as u32 == 0x80070005 => return Err("this needs an administrator".into()),
             hr => return Err(format!("pawnio_open failed 0x{:08X}", hr as u32)),
         }
+        let mut bus = Piix { handle: h as usize, mutex: 0, api, asleep: asleep() };
         let hr = unsafe { (api.load)(h, MODULE.as_ptr(), MODULE.len()) };
         if hr != 0 {
             return Err(format!("SmbusPIIX4 module refused to load (0x{:08X}): chipset not supported", hr as u32));
         }
         let name: Vec<u16> = MUTEX_NAME.encode_utf16().chain([0]).collect();
-        let mutex = unsafe { windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-        if mutex.is_null() {
+        bus.mutex = unsafe { windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr()) } as usize;
+        if bus.mutex == 0 {
             return Err("could not open the system SMBus mutex".into());
         }
-        let mut bus = PiixBus {
-            handle: h as usize,
-            mutex: mutex as usize,
-            api,
-            info: BusInfo { name: format!("AMD FCH SMBus port {port} (PawnIO)"), kind: BusKind::System, vendor: 0, device: 0, sub_vendor: 0, sub_device: 0, port },
-        };
-        let id = bus.exec("ioctl_identity", &[], 3).map_err(|e| format!("identity failed ({e})"))?;
-        bus.info.vendor = id[2] as u16;
-        bus.info.device = (id[2] >> 16) as u16;
-        bus.info.sub_vendor = (id[2] >> 32) as u16;
-        bus.info.sub_device = (id[2] >> 48) as u16;
-        // How the module waits on the controller: 0 spins throughout, 1 sleeps through the transfer and
-        // spins only on the short status polls, 2 always sleeps. Sleeps round up to the system timer
-        // tick (15.6 ms unless Akari raises it), so 2 costs ~50 ms per transfer; 1 is the default.
-        let mode = std::env::var("AKARI_SMBUS_SLEEP").ok().and_then(|v| v.parse().ok()).filter(|m| *m <= 2).unwrap_or(1u64);
-        let _ = bus.exec("ioctl_set_sleep_mode", &[mode], 0);
-        bus.locked(|b| b.exec("ioctl_piix4_port_sel", &[port as u64], 1)).map_err(|e| format!("port select failed ({e})"))?;
+        // 1: the module sleeps through a transfer and spins only on the short status polls.
+        let _ = bus.exec("ioctl_set_sleep_mode", &[1], 0);
         Ok(bus)
     }
 
-    fn exec(&self, name: &str, input: &[u64], out_len: usize) -> Result<Vec<u64>, i32> {
+    fn exec(&self, name: &str, input: &[u64], out_len: usize) -> Result<Vec<u64>, u32> {
         let cname: Vec<u8> = name.bytes().chain([0]).collect();
-        let mut out = vec![0u64; out_len];
-        let mut ret = 0usize;
-        let hr = unsafe {
-            (self.api.execute)(self.handle as HANDLE, cname.as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), out.len(), &mut ret)
-        };
-        if hr != 0 {
-            return Err(-1);
+        let (mut out, mut ret) = (vec![0u64; out_len], 0usize);
+        match unsafe { (self.api.execute)(self.handle as HANDLE, cname.as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), out.len(), &mut ret) } {
+            // A short answer is no answer.
+            0 if ret < out_len => Err(0xE000_0001),
+            0 => Ok(out),
+            hr => Err(hr as u32),
         }
-        Ok(out)
+    }
+}
+
+/// Milliseconds the PC has spent asleep since it started.
+fn asleep() -> u64 {
+    use windows_sys::Win32::System::{SystemInformation::GetTickCount64, WindowsProgramming::QueryUnbiasedInterruptTime};
+    let mut awake = 0;
+    unsafe {
+        QueryUnbiasedInterruptTime(&mut awake);
+        GetTickCount64().saturating_sub(awake / 10_000)
+    }
+}
+
+impl Wires for Piix {
+    fn hold(&mut self) -> Hold {
+        use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
+        match unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.mutex as HANDLE, 2000) } {
+            WAIT_OBJECT_0 => {}
+            WAIT_ABANDONED => {
+                self.let_go();
+                return Hold::Orphaned;
+            }
+            _ => return Hold::Busy,
+        }
+        // -1 changes nothing and says which port is chosen. The memory is on port 0; while somebody has
+        // moved it, 71 is another device.
+        let port = self.exec("ioctl_piix4_port_sel", &[u64::MAX], 1);
+        if port == Ok(vec![0]) {
+            return Hold::Ours;
+        }
+        self.let_go();
+        match port {
+            Ok(_) => Hold::Busy,
+            Err(hr) => Hold::Broken(format!("asking for the port failed, 0x{hr:08X}")),
+        }
     }
 
-    /// Holds the system-wide SMBus mutex for one operation. If another tool sits on the mutex
-    /// the operation is skipped (an error), never run unguarded and never waited on forever.
-    fn locked<T>(&self, f: impl FnOnce(&Self) -> Result<T, i32>) -> Result<T, i32> {
-        if !acquire(self.mutex as HANDLE) {
-            return Err(-1);
-        }
-        let r = f(self);
+    fn let_go(&mut self) {
         unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(self.mutex as HANDLE) };
-        r
     }
 
-    /// One `ioctl_smbus_xfer`: in = [addr, read/write, command, protocol, 5 words of data];
-    /// out = 5 words of data. Data words are the i2c_smbus_data union, little-endian packed.
-    fn xfer(&self, addr: u8, rw: u64, command: u8, protocol: u64, data: &[u8]) -> Result<[u8; 40], i32> {
-        let mut packed = [0u8; 40];
-        packed[..data.len().min(40)].copy_from_slice(&data[..data.len().min(40)]);
-        let mut input = [addr as u64, rw, command as u64, protocol, 0, 0, 0, 0, 0];
-        for (i, chunk) in packed.chunks(8).enumerate() {
-            input[4 + i] = u64::from_le_bytes(chunk.try_into().unwrap());
-        }
-        let out = self.locked(|b| b.exec("ioctl_smbus_xfer", &input, 5))?;
-        let mut bytes = [0u8; 40];
-        for (i, w) in out.iter().enumerate() {
-            bytes[i * 8..i * 8 + 8].copy_from_slice(&w.to_le_bytes());
-        }
-        Ok(bytes)
+    fn send(&mut self, pass: &Pass) -> Result<u8, Option<String>> {
+        let cells = cells(pass);
+        let out = self.exec("ioctl_smbus_xfer", &cells, (cells[1] == READ) as usize);
+        out.map(|o| o.first().map_or(0, |&v| v as u8)).map_err(fault)
+    }
+
+    fn slept(&mut self) -> bool {
+        asleep().abs_diff(self.asleep) > 1000
     }
 }
 
-impl Bus for PiixBus {
-    fn info(&self) -> &BusInfo {
-        &self.info
-    }
-
-    fn write_quick(&mut self, addr: u8) -> Result<(), i32> {
-        self.xfer(addr, WRITE, 0, QUICK, &[]).map(drop)
-    }
-
-    fn read_byte(&mut self, addr: u8) -> Result<u8, i32> {
-        Ok(self.xfer(addr, READ, 0, BYTE, &[])?[0])
-    }
-
-    fn read_byte_data(&mut self, addr: u8, reg: u8) -> Result<u8, i32> {
-        Ok(self.xfer(addr, READ, reg, BYTE_DATA, &[])?[0])
-    }
-
-    fn write_byte_data(&mut self, addr: u8, reg: u8, val: u8) -> Result<(), i32> {
-        self.xfer(addr, WRITE, reg, BYTE_DATA, &[val]).map(drop)
-    }
-
-    fn read_word_data(&mut self, addr: u8, reg: u8) -> Result<u16, i32> {
-        let b = self.xfer(addr, READ, reg, WORD_DATA, &[])?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn write_word_data(&mut self, addr: u8, reg: u8, val: u16) -> Result<(), i32> {
-        self.xfer(addr, WRITE, reg, WORD_DATA, &val.to_le_bytes()).map(drop)
-    }
-
-    /// Native SMBus block write: the union's first byte is the length (1..32).
-    fn write_block_data(&mut self, addr: u8, reg: u8, data: &[u8]) -> Result<(), i32> {
-        let n = data.len().min(32);
-        let mut framed = vec![n as u8];
-        framed.extend_from_slice(&data[..n]);
-        self.xfer(addr, WRITE, reg, BLOCK_DATA, &framed).map(drop)
-    }
-
-    // The PIIX4 module has no I2C-block or raw I2C transfers; nothing here needs them.
-    fn write_i2c_block(&mut self, _addr: u8, _reg: u8, _data: &[u8]) -> Result<(), i32> {
-        Err(-1)
-    }
-
-    fn read_i2c_block(&mut self, _addr: u8, _reg: u8, _len: usize) -> Result<Vec<u8>, i32> {
-        Err(-1)
-    }
-
-    fn i2c_write(&mut self, _addr: u8, _data: &[u8]) -> Result<(), i32> {
-        Err(-1)
-    }
-
-    fn i2c_read(&mut self, _addr: u8, _len: usize) -> Result<Vec<u8>, i32> {
-        Err(-1)
-    }
-}
-
-impl Drop for PiixBus {
+impl Drop for Piix {
     fn drop(&mut self) {
         unsafe {
             (self.api.close)(self.handle as HANDLE);
-            windows_sys::Win32::Foundation::CloseHandle(self.mutex as HANDLE);
+            if self.mutex != 0 {
+                windows_sys::Win32::Foundation::CloseHandle(self.mutex as HANDLE);
+            }
         }
     }
 }
 
-// The handle and mutex are plain kernel handles, usable from any thread; access is serialized
-// by the `Mutex` around every `SharedBus` plus the system mutex above.
-unsafe impl Send for PiixBus {}
+// Plain kernel handles, usable from any thread.
+unsafe impl Send for Piix {}
 
 const AMD_MODULE: &[u8] = include_bytes!("../modules/AMDFamily17.bin");
 /// Zen THM_TCON_CUR_TMP: bits 31:21 = temperature in 1/8 °C; bit 19 = range select (−49 °C offset).
@@ -342,6 +299,9 @@ impl Module {
     /// Opens PawnIO and loads `blob`. Fails without PawnIO, without elevation, or when the module
     /// refuses this hardware.
     pub fn open(blob: &[u8], name: &str) -> Result<Self, String> {
+        if blob == MODULE {
+            return Err("the memory's bus is only reached through the gate".into());
+        }
         let api = api().ok_or("PawnIO is not installed")?;
         let mut h: HANDLE = std::ptr::null_mut();
         match unsafe { (api.open)(&mut h) } {
@@ -419,5 +379,45 @@ impl SystemMutex {
 impl Drop for SystemMutex {
     fn drop(&mut self) {
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0 as HANDLE) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gate::tests::board;
+
+    /// Every cell as it goes to PawnIO, written down by hand from the module's source: for a word the low
+    /// byte goes first, and the chip wants the register's high byte first.
+    #[test]
+    fn what_goes_to_pawnio_is_exactly_this() {
+        let (b, mut g) = board();
+        g.look(0x73).unwrap();
+        g.identify(0x73).unwrap();
+        let from = b.lock().unwrap().sent.len();
+        g.color(0x73, 2, 0x12).unwrap();
+        g.direct(0x73, true).unwrap();
+        let sent: Vec<[u64; 5]> = b.lock().unwrap().sent.iter().map(cells).collect();
+        assert_eq!(sent[0], [0x73, 1, 0xA0, 2, 0]);
+        assert_eq!(sent[15], [0x73, 1, 0xAF, 2, 0]);
+        assert_eq!(sent[16..18], [[0x73, 0, 0x00, 3, 0x0010], [0x73, 1, 0x81, 2, 0]]);
+        assert_eq!(sent[from - 2..from], [[0x73, 0, 0x00, 3, 0x021C], [0x73, 1, 0x81, 2, 0]]);
+        let writes = [[0x73, 0, 0, 3, 0x0281], [0x73, 0, 1, 2, 0x12], [0x73, 0, 0, 3, 0x2080], [0x73, 0, 1, 2, 1], [0x73, 0, 0, 3, 0x2F80], [0x73, 0, 1, 2, 1]];
+        assert_eq!(sent[from..], writes);
+    }
+
+    #[test]
+    fn only_one_error_means_nobody() {
+        // Error 433, ERROR_NO_SUCH_DEVICE, as PawnIO's library reports it. Time out, busy, any other device
+        // error, the raw code, a short answer and an administrator's right that is missing are faults.
+        assert_eq!(fault(0x8007_0000 | 433), None);
+        for hr in [0x8007_0079, 0x8007_00AA, 0x8007_045D, 0xD000_000E, 0xC000_000E, 0xE000_0001, 0x8007_0005, 1] {
+            assert!(fault(hr).is_some(), "{hr:08X}");
+        }
+    }
+
+    #[test]
+    fn the_open_module_refuses_this_bus() {
+        assert!(Module::open(MODULE, "x").err().unwrap().contains("gate"));
     }
 }
