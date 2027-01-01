@@ -71,7 +71,6 @@ pub fn run(mode: Mode, quiet: bool) -> i32 {
 fn window(mode: Mode) -> Result<(), slint::PlatformError> {
     let ui = SetupWindow::new()?;
     ui.global::<Theme>().set_picked(LOOK);
-    ui.set_app_icon(crate::icon());
     ui.set_dark_paper(lantern([56.0, 34.0, 26.0], [98.0, 64.0, 47.0], [40.0, 24.0, 18.0]));
     ui.set_lit_paper(lantern([228.0, 104.0, 38.0], [255.0, 224.0, 158.0], [176.0, 74.0, 24.0]));
     let first = wish();

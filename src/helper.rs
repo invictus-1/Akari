@@ -12,7 +12,6 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Shell::*;
@@ -139,51 +138,11 @@ fn redirect_output() {
     }
 }
 
-/// A 32×32 tray icon drawn at startup: three LEDs, red green blue.
 /// The icon embedded in this .exe (resource 1), at the size the tray asks for.
 fn load_icon(hinst: HINSTANCE) -> HICON {
     let (w, h) = unsafe { (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)) };
     let icon = unsafe { LoadImageW(hinst, 1 as _, IMAGE_ICON, w, h, LR_DEFAULTCOLOR) };
-    if icon.is_null() { make_icon() } else { icon as HICON }
-}
-
-fn make_icon() -> HICON {
-    const N: i32 = 32;
-    unsafe {
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        bi.bmiHeader.biWidth = N;
-        bi.bmiHeader.biHeight = -N;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let dc = GetDC(std::ptr::null_mut());
-        let color = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
-        ReleaseDC(std::ptr::null_mut(), dc);
-        let px = std::slice::from_raw_parts_mut(bits as *mut u32, (N * N) as usize);
-        let leds = [(6.0f32, 0x00FF3B4Eu32), (16.0, 0x002FE07A), (26.0, 0x003B82FF)];
-        for y in 0..N {
-            for x in 0..N {
-                let mut out = 0u32;
-                for &(cx, rgb) in &leds {
-                    let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - 16.0).powi(2)).sqrt();
-                    let a = (5.5 - d).clamp(0.0, 1.0);
-                    if a > 0.0 {
-                        out = ((a * 255.0) as u32) << 24 | rgb;
-                    }
-                }
-                px[(y * N + x) as usize] = out;
-            }
-        }
-        let mask_bits = vec![0u8; (N * N / 8) as usize];
-        let mask = CreateBitmap(N, N, 1, 1, mask_bits.as_ptr().cast());
-        let info = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-        let icon = CreateIconIndirect(&info);
-        DeleteObject(mask);
-        DeleteObject(color);
-        icon
-    }
+    if icon.is_null() { unsafe { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) } } else { icon as HICON }
 }
 
 fn tray_icon(hwnd: HWND, icon: HICON, op: NOTIFY_ICON_MESSAGE, tip: &str) {

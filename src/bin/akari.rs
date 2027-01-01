@@ -759,9 +759,13 @@ fn save_prefs(ui: &AppWindow) {
     let _ = std::fs::write(prefs_path(), v.to_string());
 }
 
-fn icon() -> slint::Image {
-    let n = 64u32;
-    let rgba = akari_core::icon::draw_icon(n);
+/// The icon for the corner of the window, 32 units wide, in the size that needs no scaling.
+fn icon(scale: f32) -> slint::Image {
+    let n = [32, 40, 48, 64, 96, 128].into_iter().find(|&n| n as f32 >= 32.0 * scale - 0.5).unwrap_or(128);
+    let rgba = akari_core::icon::pixels(n).unwrap_or_default();
+    if rgba.is_empty() {
+        return Default::default();
+    }
     slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, n, n))
 }
 
@@ -776,8 +780,9 @@ fn find_titled(title: &str) -> Option<windows_sys::Win32::Foundation::HWND> {
     (!hwnd.is_null() && unsafe { IsWindowVisible(hwnd) } != 0).then_some(hwnd)
 }
 
-/// The title bar in the theme's colors (Windows 11; older ones only know dark and light).
+/// The title bar in the theme's colors (Windows 11; older ones only know dark and light), and the icons.
 fn title_bar(ui: &AppWindow) {
+    ui.set_app_icon(icon(ui.window().scale_factor()));
     let t = ui.global::<Theme>();
     paint_title_bar(TITLE, t.get_dark(), t.get_surface_0(), t.get_ink());
 }
@@ -788,6 +793,24 @@ fn paint_title_bar(title: &str, dark: bool, back: Color, ink: Color) {
     for (what, v) in [(20u32, dark as i32), (35, raw(back)), (36, raw(ink))] {
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, what, &v as *const i32 as *const _, 4);
+        }
+    }
+    set_icon(hwnd);
+}
+
+/// The program's own icon for the title bar and the taskbar. Slint leaves out one that is drawn at
+/// run time, and Windows knows the right size.
+fn set_icon(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON};
+    for (which, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+        unsafe {
+            let n = GetSystemMetricsForDpi(metric, GetDpiForWindow(hwnd));
+            let icon = LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, n, n, LR_SHARED);
+            if !icon.is_null() {
+                SendMessageW(hwnd, WM_SETICON, which as usize, icon as isize);
+            }
         }
     }
 }
@@ -828,7 +851,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let ui = AppWindow::new()?;
-    ui.set_app_icon(icon());
+    ui.set_app_icon(icon(1.0));
     ui.set_presets(model(PRESETS.iter().map(|h| color(h)).collect()));
     ui.set_effects(model(Kind::ALL.iter().map(|k| slint::SharedString::from(k.label())).collect()));
     ui.set_targets(strings(&["All devices".to_string()]));

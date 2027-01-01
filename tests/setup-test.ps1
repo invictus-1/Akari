@@ -6,12 +6,13 @@ using System; using System.Runtime.InteropServices; using System.Text;
 public static class W { delegate bool Each(IntPtr h, IntPtr l); [DllImport("user32")] static extern bool EnumWindows(Each e, IntPtr l); [DllImport("user32", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
 public static IntPtr Find(string t) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { var a = new StringBuilder(200); InternalGetWindowText(h, a, 200); if (a.ToString() == t && IsWindowVisible(h)) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
 [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32")] public static extern void mouse_event(uint f, int x, int y, int d, UIntPtr e); [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref P p); [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, out R r);
-[DllImport("user32")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32")] public static extern bool SetProcessDPIAware(); [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h); public struct R { public int l, t, r, b; } public struct P { public int x, y; } }
+[DllImport("user32")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32")] public static extern bool SetProcessDPIAware(); [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h); [DllImport("user32")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); public struct R { public int l, t, r, b; } public struct P { public int x, y; } }
 '@
 [void][W]::SetProcessDPIAware(); $script:bad = 0
 function Say($ok, $s) { if ($ok) { "ok   $s" } else { "BAD  $s"; $script:bad++ } }
 function Until($s, $f) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $s) { if (& $f) { return $true }; Start-Sleep -m 100 }; $false }
 function Shot($n, $t) { $h = [W]::Find($t); $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.l, $r.t, 0, 0, $b.Size); $b.Save("C:\out\akari-$n.png"); $g.Dispose(); $b.Dispose() }
+function Icons($t) { $h = [W]::Find($t); [W]::SendMessageW($h, 0x7f, [IntPtr]0, [IntPtr]0) -ne 0 -and [W]::SendMessageW($h, 0x7f, [IntPtr]1, [IntPtr]0) -ne 0 }
 function Click($t, $x, $y) { $h = [W]::Find($t); [void][W]::SetForegroundWindow($h); $f = [W]::GetDpiForWindow($h) / 96; $p = New-Object W+P; $p.x = [int]($x * $f); $p.y = [int]($y * $f); [void][W]::ClientToScreen($h, [ref]$p); [void][W]::SetCursorPos($p.x, $p.y); Start-Sleep -m 150; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 250 }
 $setup = (Get-Item C:\mine\Akari-Setup.exe).FullName; $dir = 'C:\Program Files\Akari'; $exe = "$dir\akari.exe"; $T = 'Akari Setup'
 $uninst = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Akari'; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -33,6 +34,7 @@ cmd /c rmdir "$dir"
 
 "-- the first time, with its window"
 [void](Go $setup); Say (Until 20 { [W]::Find($T) -ne 0 }) 'the setup opens'; Start-Sleep -m 900
+Say (Icons $T) "Akari's icon is in its title bar and on the taskbar"
 Click $T 48 419; Shot 1-asks $T                    # "Temperatures and fans", off here as there is no PawnIO
 Click $T 617 515; Start-Sleep -m 700; Shot 2-works $T
 Say (Until 40 { (Helper) -and (Svc) -and (Svc).State -eq 'Running' }) 'the helper and the service run'; Start-Sleep -m 2500; Shot 3-done $T
@@ -68,7 +70,7 @@ $old = (Svc).ProcessId; Stop-Process -Id $old -Force; Say (Until 15 { $n = (Svc)
 Say ((Quiet $exe '--service') -eq 0) 'started by hand as a service it just ends'
 
 "-- the window"
-Click $T 600 515; Say (Until 20 { [W]::Find('Akari') -ne 0 }) '"Open Akari" opens it'; Say (Until 5 { [W]::Find($T) -eq 0 }) 'and the setup goes'; Start-Sleep 4; Shot 4-akari 'Akari'
+Click $T 600 515; Say (Until 20 { [W]::Find('Akari') -ne 0 }) '"Open Akari" opens it'; Say (Until 5 { [W]::Find($T) -eq 0 }) 'and the setup goes'; Start-Sleep 4; Shot 4-akari 'Akari'; Say (Icons 'Akari') 'and in those of its window'
 $log = Get-Content "$env:LOCALAPPDATA\Akari\akari.log" -Raw; Say ($log -match 'Akari starting') 'the helper writes its log'
 
 "-- an update while everything is open"

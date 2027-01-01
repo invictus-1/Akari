@@ -7,12 +7,9 @@ pub mod config;
 pub mod effects;
 pub mod engine;
 pub mod fan;
-/// The app icon artwork (also used by build.rs for the embedded .ico).
-pub mod icon {
-    include!("icon_art.rs");
-}
 pub mod hardware;
 pub mod helper;
+pub mod icon;
 pub mod ipc;
 pub mod lights;
 pub mod nvapi;
