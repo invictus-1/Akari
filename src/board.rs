@@ -103,6 +103,15 @@ pub struct SuperIo {
 
 impl SuperIo {
     pub fn open() -> Result<Self, String> {
+        Self::open_on(&board_name())
+    }
+
+    /// Looking for the chip already means writing to two ports, and nobody knows what sits behind them on
+    /// another board, least of all on a laptop. So nothing is sent there but on a board that was tried.
+    fn open_on(board: &str) -> Result<Self, String> {
+        if !headers_known(board) {
+            return Err(format!("the sensor chip of '{board}' isn't known, so it is left alone"));
+        }
         let m = Module::open(LPC_IO, "LpcIO")?;
         let mutex = SystemMutex::open(r"Global\Access_ISABUS.HTP.Method").ok_or("could not open the ISA bus mutex")?;
         for (slot, port) in [(0u64, 0x2Eu64), (1, 0x4E)] {
@@ -456,13 +465,14 @@ impl AsusEc {
 
 #[cfg(test)]
 mod tests {
-    use super::headers_known;
+    use super::{SuperIo, headers_known};
 
     #[test]
     fn fans_are_steered_only_on_the_board_that_was_tried() {
         assert!(headers_known("ROG STRIX X670E-E GAMING WIFI"));
-        for other in ["", "ROG STRIX X670E-F GAMING WIFI", "ROG STRIX X670E-A GAMING WIFI", "ROG STRIX X670E-E-E", "ROG STRIX X870E-E GAMING WIFI", "MAG B650 TOMAHAWK WIFI", "To be filled by O.E.M."] {
+        for other in ["", "ROG STRIX X670E-F GAMING WIFI", "ROG STRIX X670E-A GAMING WIFI", "ROG STRIX X670E-E-E", "ROG STRIX X870E-E GAMING WIFI", "MAG B650 TOMAHAWK WIFI", "MS-2651", "To be filled by O.E.M."] {
             assert!(!headers_known(other), "{other}");
+            assert!(SuperIo::open_on(other).err().unwrap().contains("left alone"), "{other}");
         }
     }
 }

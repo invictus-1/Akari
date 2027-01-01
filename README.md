@@ -45,7 +45,7 @@ Akari knows **about 1,000 devices by name** and finds them by itself, also when 
 
 Fan control is **off until you switch it on**. Then the fans on a Lian Li hub follow two curves, one for the processor and one for the graphics card, whichever asks for more. They never go below 20 %, and they run at full speed when it gets hot or a temperature can't be read. When you close Akari, the mainboard has them back. On an ASUS ROG STRIX X670E-E, Akari can also steer the AIO_PUMP header.
 
-The temperature of the processor needs the free driver [PawnIO](https://pawnio.eu), which you install yourself, and Akari's small service, a switch in the setup. **So far that works with AMD Ryzen processors only.** With another processor the fans stay with the mainboard, and everything else works. More readings come from some ASUS mainboards, from NVIDIA graphics cards and from drives.
+The temperature of the processor needs the free driver [PawnIO](https://pawnio.eu), which you install yourself, and Akari's small service, a switch in the setup. **So far that works with AMD Ryzen processors only.** With another processor the fans stay with the mainboard, and everything else works. More readings come from the ASUS ROG STRIX X670E mainboards, from NVIDIA graphics cards and from drives. On other mainboards and on laptops, Akari leaves the sensor chips alone. It never touches the memory.
 
 ## More
 
