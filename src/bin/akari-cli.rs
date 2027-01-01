@@ -152,7 +152,7 @@ fn run(args: &[String]) -> Result<()> {
     ctrlc::set_handler(move || s.store(true, Ordering::SeqCst))?;
     println!("{:?}, at most {} pictures a second. Ctrl+C to stop.", settings.effect.kind, settings.fps);
     let curves = cfg.curves();
-    let engine = Engine::start(settings, filter.as_deref(), fans.then_some(&curves), false)?;
+    let engine = Engine::start(settings, filter.as_deref(), &cfg.left_alone, fans.then_some(&curves), false)?;
     println!("{}", engine.devices().join(", "));
     let end = until.map(|d| Instant::now() + Duration::from_secs_f32(d.clamp(0.0, 1e6)));
     while !stop.load(Ordering::SeqCst) && end.is_none_or(|d| Instant::now() < d) {

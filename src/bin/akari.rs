@@ -570,11 +570,14 @@ fn render(ui: &AppWindow) {
         }
 
         // Devices
-        let devices: Vec<Device> = a.state["devices"]
-            .as_array()
+        let all = |list: &str| a.state[list].as_array().into_iter().flatten().filter_map(|d| d.as_str()).collect::<Vec<_>>();
+        let left = all("left_alone");
+        // By name, so that a row stays where it is when its switch is pressed.
+        let mut there = all("devices");
+        there.extend(&left);
+        there.sort_by_key(|d| d.to_lowercase());
+        let devices: Vec<Device> = there
             .into_iter()
-            .flatten()
-            .filter_map(|d| d.as_str())
             .map(|d| {
                 let (name, detail) = d.split_once(" — ").unwrap_or((d, ""));
                 let own = own.get(d).map_or(String::new(), |look| {
@@ -590,7 +593,7 @@ fn render(ui: &AppWindow) {
                 let untried = a.state["untried"].as_array().is_some_and(|u| u.iter().any(|n| n == d));
                 let detail = if untried && detail.is_empty() { tr("New: nobody has tried this one with Akari yet") } else { detail };
                 let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| fill!("Akari couldn't start it: {why}", why = again(why)));
-                Device { name: name.into(), detail: detail.into(), own: own.into(), trouble: trouble.into() }
+                Device { id: d.into(), used: !left.contains(&d), name: name.into(), detail: detail.into(), own: own.into(), trouble: trouble.into() }
             })
             .collect();
         ui.set_devices_empty(
@@ -1102,9 +1105,18 @@ fn main() -> Result<(), slint::PlatformError> {
         render(&w.unwrap());
     });
     let w = ui.as_weak();
-    ui.on_customize_device(move |i| {
-        with(|a| a.target = a.state["devices"][i.max(0) as usize].as_str().map(str::to_string));
+    ui.on_customize_device(move |id| {
+        with(|a| a.target = Some(id.to_string()));
         w.unwrap().invoke_navigate(0);
+    });
+    let w = ui.as_weak();
+    ui.on_use_device(move |id, on| {
+        let mut left: Vec<String> = with(|a| serde_json::from_value(cfg(a)["left_alone"].clone()).unwrap_or_default());
+        left.retain(|d| *d != id.as_str());
+        if !on {
+            left.push(id.into());
+        }
+        edit(&w.unwrap(), json!({ "left_alone": left }));
     });
     let w = ui.as_weak();
     ui.on_clear_target_look(move || {

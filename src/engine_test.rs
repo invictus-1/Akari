@@ -157,3 +157,19 @@ fn a_device_that_forgets_gets_a_still_picture_again_in_time() {
     assert!(often >= 8 && rarely <= 1, "{often} and {rarely}");
     e.stop(StopMode::Leave);
 }
+
+/// A device that is left alone never gets a job, so nothing ever opens it.
+#[test]
+fn a_device_left_alone_is_never_opened() {
+    let seen = |vendor, product, page, usage, name: &str| known::Seen { vendor, product, page, usage, interface: 1, name: name.into(), serial: String::new(), path: Default::default() };
+    let (present, _) = known::sort(&[seen(0x0B05, 0x19AF, 0xFF72, 0xA1, "AURA"), seen(0x3434, 0x0A06, 0xFF60, 0x61, "Keychron K0 Max"), seen(0x0CF2, 0xA102, 0xFF72, 0xA1, "hub")]);
+    let all: Vec<String> = present.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(all.len(), 3, "{all:?}");
+    let pad = all.iter().find(|n| n.contains("Keychron")).unwrap().clone();
+    let (mine, left) = choose(&present, None, std::slice::from_ref(&pad));
+    assert!(mine.len() == 2 && mine.iter().all(|f| f.name != pad), "{pad}");
+    assert_eq!((left, pad.as_str()), (vec![pad.clone()], "Keychron K0 Max RGB"));
+    // Not even when it is asked for by name.
+    assert!(choose(&present, Some("keychron"), &[pad]).0.is_empty());
+    assert_eq!(choose(&present, None, &[]).0.len(), 3);
+}

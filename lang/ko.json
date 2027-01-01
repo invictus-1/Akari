@@ -1,6 +1,7 @@
 {
  "A bed of coals in the first color, flaring to the second where it runs hot.": "첫 번째 색의 숯불이 뜨거운 곳에서 두 번째 색으로 타올라요.",
  "A comet in the second color crosses each device, trailing the first.": "두 번째 색의 혜성이 첫 번째 색의 꼬리를 끌며 각 장치를 가로질러요.",
+ "A device you switch off here keeps its own lighting, and Akari doesn't touch it.": "여기서 끈 기기는 원래 조명을 그대로 쓰고, Akari는 건드리지 않아요.",
  "A dim sky in the first color with stars glinting in the second.": "첫 번째 색의 어둑한 하늘에 두 번째 색의 별이 반짝여요.",
  "A frame is sent only when some LED would change by at least this much (out of 255).": "LED 하나라도 이 값 이상(최대 255) 바뀔 때만 화면을 보내요.",
  "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon.": "프로필은 모습 전체를 저장해요. 효과, 색, 속도, 밝기, 그리고 장치마다 따로 정한 모습까지요. 같은 이름으로 저장하면 바뀌어요. 여기나 시계 옆 아이콘에서 전환할 수 있어요.",
@@ -22,6 +23,7 @@
  "Akari is ready": "Akari가 준비됐어요",
  "Akari kept a copy of the damaged file beside it. Set up your look again.": "손상된 파일의 사본을 옆에 남겨 두었어요. 모습을 다시 설정하세요.",
  "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all.": "제조사는 알지만 Akari가 아직 이 장치들과 통신하는 법을 몰라요. 조명이 아예 없는 것도 있을 수 있어요.",
+ "Akari lights this one": "Akari로 조명 켜기",
  "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list.": "Akari는 장치, 파일, 폴더의 이름이나 입력한 내용을 절대 적지 않아요. 목록은 이 PC에만 있고 전송되지 않아요. 30일이 지난 항목은 사라져요. 끄면 목록도 삭제돼요.",
  "Akari runs as administrator and keeps no list then.": "Akari가 관리자 권한으로 실행 중이라 목록을 남기지 않아요.",
  "Akari was copied, but Windows did not add it to Installed apps. Try again.": "Akari는 복사됐지만 Windows가 설치된 앱에 추가하지 않았어요. 다시 시도하세요.",
@@ -142,6 +144,7 @@
  "It stopped because of a fault of ours. The fans ran at full speed.": "저희 쪽 오류로 멈췄어요. 팬은 최고 속도로 돌았어요.",
  "Keep a list of problems": "문제 목록 남기기",
  "LANGUAGE": "언어",
+ "Left alone": "건드리지 않음",
  "Light": "라이트",
  "Light blue": "하늘색",
  "Light the devices to match": "장치 조명도 맞추기",
@@ -363,18 +366,10 @@
  "unplugged": "뽑혀 있어요",
  "web answer {n}": "웹 응답 {n}",
  "{MAX_PROFILES} profiles is the limit; delete one first": "프로필은 {MAX_PROFILES}개까지예요. 먼저 하나를 삭제하세요",
- "{n} devices": [
-  "장치 {n}개"
- ],
- "{n} fans": [
-  "팬 {n}개"
- ],
- "{n} lights": [
-  "조명 {n}개"
- ],
- "{n} times": [
-  "{n}번"
- ],
+ "{n} devices": ["장치 {n}개"],
+ "{n} fans": ["팬 {n}개"],
+ "{n} lights": ["조명 {n}개"],
+ "{n} times": ["{n}번"],
  "{p}% brightness": "밝기 {p}%",
  "{v} fps": "{v} fps",
  "{v}× speed": "속도 {v}×",

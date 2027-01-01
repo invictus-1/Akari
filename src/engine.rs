@@ -145,6 +145,7 @@ pub struct Engine {
     fan_stop: Arc<AtomicBool>,
     devices: Vec<String>,
     unknown: Vec<String>,
+    left: Vec<String>,
     started: Instant,
     cpu_start: f64,
     /// What was plugged in at the start.
@@ -164,6 +165,12 @@ pub fn old_app_runs() -> bool {
     !unsafe { windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(class.as_ptr(), std::ptr::null()) }.is_null()
 }
 
+/// The devices to open, and the names of those that are left alone.
+fn choose<'a>(present: &'a [known::Found], filter: Option<&str>, leave: &[String]) -> (Vec<&'a known::Found>, Vec<String>) {
+    let (left, mine): (Vec<_>, Vec<_>) = present.iter().partition(|f| leave.contains(&f.name));
+    (mine.into_iter().filter(|f| filter.is_none_or(|w| f.name.to_lowercase().contains(w))).collect(), left.into_iter().map(|f| f.name.clone()).collect())
+}
+
 /// How to start a real device. This is the only place where one is opened.
 fn real(found: &known::Found) -> Job {
     let f = found.clone();
@@ -178,17 +185,19 @@ fn real(found: &known::Found) -> Job {
 
 impl Engine {
     /// Finds the devices and starts a worker for each, and fan control when `fans` is given and the
-    /// processor's temperature can be read. `filter` keeps only devices whose name contains it.
-    pub fn start(settings: Settings, filter: Option<&str>, fans: Option<&fan::Curves>, pump_control: bool) -> Result<Self> {
+    /// processor's temperature can be read. `filter` keeps only devices whose name contains it;
+    /// those in `leave` are never opened.
+    pub fn start(settings: Settings, filter: Option<&str>, leave: &[String], fans: Option<&fan::Curves>, pump_control: bool) -> Result<Self> {
         if old_app_runs() {
             anyhow::bail!("RGB Lighting System is still running. Exit it beside the clock first.");
         }
         let (_, present, unknown) = look()?;
-        let jobs = present.iter().filter(|f| filter.is_none_or(|w| f.name.to_lowercase().contains(w))).map(real).collect();
+        let (mine, left) = choose(&present, filter, leave);
+        let jobs = mine.into_iter().map(real).collect();
         let fan_stop = Arc::new(AtomicBool::new(false));
         let fan = fans.and_then(|c| fan::start(fan_stop.clone(), c, pump_control));
         let mut me = Self::with(settings, jobs, fan)?;
-        (me.fan_stop, me.present, me.unknown) = (fan_stop, present, unknown);
+        (me.fan_stop, me.present, me.unknown, me.left) = (fan_stop, present, unknown, left);
         Ok(me)
     }
 
@@ -233,7 +242,7 @@ impl Engine {
         }
         let (s, f) = (shared.clone(), fan.clone());
         workers.push(std::thread::Builder::new().name("heat".into()).spawn(move || heat_thread(s, f))?);
-        Ok(Self { shared, workers, fan, fan_stop: Arc::default(), devices, unknown: vec![], started, cpu_start, present: vec![] })
+        Ok(Self { shared, workers, fan, fan_stop: Arc::default(), devices, unknown: vec![], left: vec![], started, cpu_start, present: vec![] })
     }
 
     /// A device has refused everything for a while (unplugged, or its hub went away). The worker
@@ -292,6 +301,11 @@ impl Engine {
     /// Devices of makers we know that we can't drive yet.
     pub fn unknown(&self) -> &[String] {
         &self.unknown
+    }
+
+    /// Devices that are there and left alone.
+    pub fn left(&self) -> &[String] {
+        &self.left
     }
 
     /// The parts of each device whose size can be set.

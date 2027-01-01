@@ -1,6 +1,7 @@
 {
  "A bed of coals in the first color, flaring to the second where it runs hot.": "第一种颜色的炭火，越热的地方越会燃起第二种颜色。",
  "A comet in the second color crosses each device, trailing the first.": "第二种颜色的彗星划过每个设备，拖着第一种颜色的尾巴。",
+ "A device you switch off here keeps its own lighting, and Akari doesn't touch it.": "在这里关闭的设备会保留自己的灯光，Akari 不会去动它。",
  "A dim sky in the first color with stars glinting in the second.": "第一种颜色的暗淡夜空，星星以第二种颜色闪烁。",
  "A frame is sent only when some LED would change by at least this much (out of 255).": "只有当某个 LED 的变化至少达到这个值（满值 255）时才发送一帧。",
  "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon.": "配置会保存整个外观：效果、颜色、速度、亮度，以及每个设备自己的外观。用已有的名称保存会替换它。可以在这里或通过时钟旁的图标切换。",
@@ -22,6 +23,7 @@
  "Akari is ready": "Akari 已就绪",
  "Akari kept a copy of the damaged file beside it. Set up your look again.": "Akari 在旁边保留了损坏文件的副本。请重新设置你的外观。",
  "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all.": "Akari 认识它们的厂商，但还不会与它们通信。其中有些可能根本没有灯。",
+ "Akari lights this one": "由 Akari 控制灯光",
  "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list.": "Akari 绝不记录设备、文件或文件夹的名称，也不记录你输入的任何内容。列表只留在这台电脑上，绝不发送。超过 30 天的条目会消失。关闭后列表也会被删除。",
  "Akari runs as administrator and keeps no list then.": "Akari 正以管理员身份运行，此时不保留列表。",
  "Akari was copied, but Windows did not add it to Installed apps. Try again.": "Akari 已复制，但 Windows 没有将它加入已安装的应用。请再试一次。",
@@ -142,6 +144,7 @@
  "It stopped because of a fault of ours. The fans ran at full speed.": "由于我们的错误，它停止了。风扇以全速运转。",
  "Keep a list of problems": "保留问题列表",
  "LANGUAGE": "语言",
+ "Left alone": "不控制",
  "Light": "浅色",
  "Light blue": "浅蓝色",
  "Light the devices to match": "让设备配合主题发光",
@@ -363,18 +366,10 @@
  "unplugged": "已拔下",
  "web answer {n}": "网络响应 {n}",
  "{MAX_PROFILES} profiles is the limit; delete one first": "最多 {MAX_PROFILES} 个配置；请先删除一个",
- "{n} devices": [
-  "{n} 个设备"
- ],
- "{n} fans": [
-  "{n} 个风扇"
- ],
- "{n} lights": [
-  "{n} 颗灯"
- ],
- "{n} times": [
-  "{n} 次"
- ],
+ "{n} devices": ["{n} 个设备"],
+ "{n} fans": ["{n} 个风扇"],
+ "{n} lights": ["{n} 颗灯"],
+ "{n} times": ["{n} 次"],
  "{p}% brightness": "亮度 {p}%",
  "{v} fps": "{v} 帧/秒",
  "{v}× speed": "{v}× 速度",

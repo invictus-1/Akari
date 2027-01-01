@@ -1,6 +1,7 @@
 {
  "A bed of coals in the first color, flaring to the second where it runs hot.": "1つ目の色の炭火が、熱いところで2つ目の色に燃え上がります。",
  "A comet in the second color crosses each device, trailing the first.": "2つ目の色の彗星が、1つ目の色の尾を引いて各デバイスを横切ります。",
+ "A device you switch off here keeps its own lighting, and Akari doesn't touch it.": "ここでオフにした機器は自分の光り方に戻り、Akariは何もしません。",
  "A dim sky in the first color with stars glinting in the second.": "1つ目の色のほの暗い空に、2つ目の色の星がきらめきます。",
  "A frame is sent only when some LED would change by at least this much (out of 255).": "いずれかのLEDがこの値以上（最大255）変わるときだけ、画像を送ります。",
  "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon.": "プロファイルは見た目をまるごと保存します。エフェクト、色、速度、明るさ、そして各デバイス専用の見た目です。同じ名前で保存すると置き換わります。切り替えはここか、時計の横のアイコンからできます。",
@@ -22,6 +23,7 @@
  "Akari is ready": "Akariの準備ができました",
  "Akari kept a copy of the damaged file beside it. Set up your look again.": "壊れたファイルのコピーを隣に残しました。見た目をもう一度設定してください。",
  "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all.": "メーカーはわかりますが、Akariはまだこれらと通信できません。ライトがないものもあるかもしれません。",
+ "Akari lights this one": "Akariで光らせる",
  "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list.": "Akariは、デバイス、ファイル、フォルダーの名前や、入力した内容を決して書き留めません。一覧はこのPCに残り、送信されることはありません。30日より古い記録は消えます。オフにすると一覧も削除されます。",
  "Akari runs as administrator and keeps no list then.": "Akariは管理者として動作しているため、一覧を残しません。",
  "Akari was copied, but Windows did not add it to Installed apps. Try again.": "Akariはコピーされましたが、Windowsがインストール済みアプリに追加しませんでした。もう一度お試しください。",
@@ -142,6 +144,7 @@
  "It stopped because of a fault of ours. The fans ran at full speed.": "こちらの不具合で止まりました。ファンは全速で回りました。",
  "Keep a list of problems": "問題のリストを残す",
  "LANGUAGE": "言語",
+ "Left alone": "対象外",
  "Light": "ライト",
  "Light blue": "水色",
  "Light the devices to match": "デバイスも同じ雰囲気で光らせる",
@@ -363,18 +366,10 @@
  "unplugged": "抜かれています",
  "web answer {n}": "Web応答 {n}",
  "{MAX_PROFILES} profiles is the limit; delete one first": "プロファイルは{MAX_PROFILES}個までです。先にひとつ削除してください",
- "{n} devices": [
-  "{n}台のデバイス"
- ],
- "{n} fans": [
-  "ファン{n}個"
- ],
- "{n} lights": [
-  "ライト{n}個"
- ],
- "{n} times": [
-  "{n}回"
- ],
+ "{n} devices": ["{n}台のデバイス"],
+ "{n} fans": ["ファン{n}個"],
+ "{n} lights": ["ライト{n}個"],
+ "{n} times": ["{n}回"],
  "{p}% brightness": "明るさ{p}%",
  "{v} fps": "{v} fps",
  "{v}× speed": "速度{v}×",

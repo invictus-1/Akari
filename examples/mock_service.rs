@@ -80,7 +80,8 @@ fn main() {
             "profile": cfg.active_profile(),
             "heat": heat,
             "config": *cfg,
-            "devices": DEVICES,
+            "devices": DEVICES.iter().filter(|d| !cfg.left_alone.iter().any(|l| l == *d)).collect::<Vec<_>>(),
+            "left_alone": cfg.left_alone,
             "pump_known": true,
             "crashed": akari_core::trouble::crashed(),
             "unknown": ["Logitech G502 X"],
@@ -99,6 +100,7 @@ fn main() {
             state["troubles"] = json!({ "Razer Huntsman": "says it has 7 lamps", "Corsair K70": "unplugged" });
             state["devices"] = json!([DEVICES[0], DEVICES[1], DEVICES[2], "Razer Huntsman", "Corsair K70"]);
             state["untried"] = json!([DEVICES[2]]);
+            state["left_alone"] = json!(["Keychron Q1"]);
         }
         if let Some(e) = error {
             state["error"] = e.into();

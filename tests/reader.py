@@ -152,6 +152,10 @@ try:
     key('home'); key('left', 2); key('down', 90); check(points()[0][1] == '20%', 'nothing goes under 20%', points())
     press('Lighting', 'TabItem'); time.sleep(.4); tab_to('Brightness'); x = where(); check(x['value'] == '70%', 'a slider says where it stands', x)
     key('right', 2); check(until(5, lambda: config()['brightness'] == 72), 'arrows move a slider'); picture('3 keyboard on a slider, scrolled to it')
+    # A device can be left alone.
+    press('Devices', 'TabItem'); time.sleep(.5); lit = [x for x in nodes() if x['name'].startswith('Akari lights this one') and x['on']]; check(len(lit) > 2, 'each device has a switch, and it is on', lit)
+    one = lit[1]; press(one['name'], one['kind']); check(until(5, lambda: len(config()['left_alone']) == 1 and has(one['name'], one['kind'], on=False)), 'a device can be left alone', config()['left_alone']); picture('4 a device left alone')
+    check(one['name'].split(': ')[1] in config()['left_alone'][0], 'the right one', config()['left_alone']); press(one['name'], one['kind']); check(until(5, lambda: config()['left_alone'] == [] and has(one['name'], one['kind'], on=True)), 'and be lit again')
     # `--settings`, how Seikatsu opens them: in the open window, and in a new one.
     two = subprocess.run([exe, '--settings'], env=env, timeout=20); check(two.returncode == 0 and until(5, lambda: has('Settings', 'TabItem', on=True)), 'a second start with --settings shows them in the open window')
     press('Lighting', 'TabItem'); time.sleep(.4); app.kill(); app.wait(10); app = subprocess.Popen([exe, '--settings'], env=env); check(until(30, lambda: window(app.pid)), 'it opens again'); h = window(app.pid)

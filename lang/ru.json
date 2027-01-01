@@ -1,6 +1,7 @@
 {
  "A bed of coals in the first color, flaring to the second where it runs hot.": "Тлеющие угли первого цвета, которые вспыхивают вторым там, где жарче.",
  "A comet in the second color crosses each device, trailing the first.": "Комета второго цвета пролетает по каждому устройству, оставляя хвост первого.",
+ "A device you switch off here keeps its own lighting, and Akari doesn't touch it.": "Устройство, выключенное здесь, сохраняет собственную подсветку, и Akari его не трогает.",
  "A dim sky in the first color with stars glinting in the second.": "Тусклое небо первого цвета, на котором вторым мерцают звёзды.",
  "A frame is sent only when some LED would change by at least this much (out of 255).": "Кадр отправляется, только если хоть один светодиод изменится не меньше чем на столько (из 255).",
  "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon.": "Профиль хранит весь вид: эффект, цвета, скорость, яркость и собственный вид каждого устройства. Сохранение под тем же именем заменяет его. Переключайте профили здесь или через значок у часов.",
@@ -22,6 +23,7 @@
  "Akari is ready": "Akari готова",
  "Akari kept a copy of the damaged file beside it. Set up your look again.": "Akari сохранила рядом копию повреждённого файла. Настройте вид заново.",
  "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all.": "Akari знает производителя, но пока не умеет говорить с этими устройствами. У некоторых подсветки может и не быть.",
+ "Akari lights this one": "Akari управляет подсветкой",
  "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list.": "Akari никогда не записывает названия устройств, файлов и папок и ничего из того, что вы печатали. Список остаётся на этом ПК и никуда не отправляется. Записи старше 30 дней исчезают. При выключении список тоже удаляется.",
  "Akari runs as administrator and keeps no list then.": "Akari работает от имени администратора и тогда не ведёт список.",
  "Akari was copied, but Windows did not add it to Installed apps. Try again.": "Akari скопирована, но Windows не добавила её в установленные приложения. Попробуйте ещё раз.",
@@ -142,6 +144,7 @@
  "It stopped because of a fault of ours. The fans ran at full speed.": "Оно остановилось из-за нашей ошибки. Вентиляторы работали на полной скорости.",
  "Keep a list of problems": "Вести список проблем",
  "LANGUAGE": "ЯЗЫК",
+ "Left alone": "Не трогаем",
  "Light": "Светлая",
  "Light blue": "Голубой",
  "Light the devices to match": "Подсветить устройства в тон",
@@ -363,26 +366,10 @@
  "unplugged": "отключено",
  "web answer {n}": "ответ сервера {n}",
  "{MAX_PROFILES} profiles is the limit; delete one first": "профилей может быть не больше {MAX_PROFILES}; сначала удалите один",
- "{n} devices": [
-  "{n} устройство",
-  "{n} устройства",
-  "{n} устройств"
- ],
- "{n} fans": [
-  "{n} вентилятор",
-  "{n} вентилятора",
-  "{n} вентиляторов"
- ],
- "{n} lights": [
-  "{n} огонёк",
-  "{n} огонька",
-  "{n} огоньков"
- ],
- "{n} times": [
-  "{n} раз",
-  "{n} раза",
-  "{n} раз"
- ],
+ "{n} devices": ["{n} устройство", "{n} устройства", "{n} устройств"],
+ "{n} fans": ["{n} вентилятор", "{n} вентилятора", "{n} вентиляторов"],
+ "{n} lights": ["{n} огонёк", "{n} огонька", "{n} огоньков"],
+ "{n} times": ["{n} раз", "{n} раза", "{n} раз"],
  "{p}% brightness": "яркость {p} %",
  "{v} fps": "{v} к/с",
  "{v}× speed": "скорость {v}×",

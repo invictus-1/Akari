@@ -57,7 +57,7 @@ export global Theme {
 export struct Tile { label: string, value: string, unit: string }
 export struct CurvePoint { t: float, p: float }
 export struct SensorRow { group: bool, label: string, current: string, min: string, max: string }
-export struct Device { name: string, detail: string, own: string, trouble: string }
+export struct Device { id: string, used: bool, name: string, detail: string, own: string, trouble: string }
 export struct ProblemRow { head: string, what: string, fix: string }
 export struct Part { device: string, index: int, label: string, readout: string, value: float, most: float }
 
@@ -194,9 +194,11 @@ export component Btn inherits Rectangle {
 export component Switch inherits HorizontalLayout {
     in-out property <bool> checked;
     in property <string> text;
+    /// For a screen reader, where the text alone doesn't say what the switch is for.
+    in property <string> says: root.text;
     callback toggled(bool);
     accessible-role: switch;
-    accessible-label: root.text;
+    accessible-label: root.says;
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => { root.toggled(!root.checked); }
@@ -905,7 +907,8 @@ export component AppWindow inherits Window {
     callback save-profile(string);
     callback delete-profile(string);
     callback set-target(int);
-    callback customize-device(int);
+    callback customize-device(string);
+    callback use-device(string, bool);
     callback clear-target-look();
     callback set-target-off(bool);
     callback set-thermal-low(float);
@@ -1614,7 +1617,7 @@ export component AppWindow inherits Window {
                                         height: 10px;
                                         y: (parent.height - 10px) / 2;
                                         border-radius: 5px;
-                                        background: Theme.accent;
+                                        background: d.used ? Theme.accent : Theme.line-strong;
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1;
@@ -1623,20 +1626,27 @@ export component AppWindow inherits Window {
                                         Text { text: d.name; color: Theme.ink; }
                                         Caption { text: d.trouble != "" ? d.trouble : d.own == "" ? d.detail : d.detail == "" ? d.own : d.detail + "  ·  " + d.own; }
                                     }
-                                    VerticalLayout {
+                                    if d.used: VerticalLayout {
                                         horizontal-stretch: 0;
                                         alignment: center;
                                         Btn {
                                             text: T.s("Customize");
                                             says: T.s("Customize") + ": " + d.name;
-                                            clicked => { root.customize-device(i); }
+                                            clicked => { root.customize-device(d.id); }
                                         }
                                     }
-                                    Pill { width: 140px; text: d.trouble == "" ? T.s("Running") : T.s("Not started"); tone: d.trouble == "" ? Theme.ok : Theme.warn; }
+                                    Pill { width: 140px; text: !d.used ? T.s("Left alone") : d.trouble == "" ? T.s("Running") : T.s("Not started"); tone: !d.used ? Theme.ink-muted : d.trouble == "" ? Theme.ok : Theme.warn; }
+                                    Switch {
+                                        width: 52px;
+                                        says: T.s("Akari lights this one") + ": " + d.name;
+                                        checked: d.used;
+                                        toggled(on) => { root.use-device(d.id, on); }
+                                    }
                                 }
                             }
                         }
                     }
+                    if root.devices.length > 0: Caption { text: T.s("A device you switch off here keeps its own lighting, and Akari doesn't touch it."); }
                     if root.devices.length > 0: Caption { text: T.s("If a device shows other colors or flickers, close its maker's own program, such as iCUE, Synapse or MSI Center. Two programs at once paint over each other."); }
                     if root.parts.length > 0: Panel {
                         VerticalLayout {

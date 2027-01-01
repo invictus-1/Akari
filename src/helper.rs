@@ -226,7 +226,7 @@ impl App {
         self.told = false;
         let settings = self.live_settings();
         let curves = self.cfg.curves();
-        match Engine::start(settings, None, self.cfg.fans.then_some(&curves), self.cfg.pump_control) {
+        match Engine::start(settings, None, &self.cfg.left_alone, self.cfg.fans.then_some(&curves), self.cfg.pump_control) {
             Ok(e) => {
                 println!("Started {} device(s): {}", e.devices().len(), e.devices().join("; "));
                 self.status = format!("{} devices", e.devices().len());
@@ -349,9 +349,15 @@ impl App {
         cfg.fan_curve_gpu = curves.gpu.iter().map(|&(t, p)| [t, p]).collect();
         cfg.pump_curve = curves.pump.iter().map(|&(t, p)| [t, p]).collect();
         let fan_setup_changed = (cfg.fans, cfg.pump_control) != (self.cfg.fans, self.cfg.pump_control);
+        let others = cfg.left_alone != self.cfg.left_alone;
         self.cfg = cfg;
         self.cfg.speak();
-        if fan_setup_changed {
+        if others {
+            // A device that is left alone from now on gets its own lighting back.
+            let _ = config::save(&self.cfg);
+            self.stop_engine(StopMode::LeaveFans);
+            self.start_engine();
+        } else if fan_setup_changed {
             let _ = config::save(&self.cfg);
             self.restart_engine();
         } else {
@@ -470,6 +476,7 @@ impl App {
             "devices": self.engine.as_ref().map(|e| e.devices().to_vec()).unwrap_or_default(),
             "pump_known": board::pump_known(),
             "unknown": self.engine.as_ref().map(|e| e.unknown().to_vec()).unwrap_or_default(),
+            "left_alone": self.engine.as_ref().map(|e| e.left().to_vec()).unwrap_or_default(),
             "troubles": self.engine.as_ref().map(|e| e.troubles()).unwrap_or_default(),
             "untried": self.engine.as_ref().map(|e| e.untried()).unwrap_or_default(),
             "zones": self.engine.as_ref().map(|e| e.zones()).unwrap_or_default(),

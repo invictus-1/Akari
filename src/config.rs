@@ -108,6 +108,8 @@ pub struct Config {
     /// How many lights are on each part of a device (a header for strips, a port for fans), by the
     /// device's name.
     pub zones: BTreeMap<String, Vec<usize>>,
+    /// Devices Akari never opens, by the name the app shows.
+    pub left_alone: Vec<String>,
 }
 
 impl Default for Config {
@@ -138,6 +140,7 @@ impl Default for Config {
             night_brightness: 20.0,
             profiles: vec![],
             zones: BTreeMap::new(),
+            left_alone: vec![],
         }
     }
 }

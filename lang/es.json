@@ -1,6 +1,7 @@
 {
  "A bed of coals in the first color, flaring to the second where it runs hot.": "Un lecho de brasas del primer color que se aviva hacia el segundo donde más arde.",
  "A comet in the second color crosses each device, trailing the first.": "Un cometa del segundo color cruza cada dispositivo y deja una estela del primero.",
+ "A device you switch off here keeps its own lighting, and Akari doesn't touch it.": "Un dispositivo que desactivas aquí conserva su propia iluminación y Akari no lo toca.",
  "A dim sky in the first color with stars glinting in the second.": "Un cielo tenue del primer color con estrellas que centellean en el segundo.",
  "A frame is sent only when some LED would change by at least this much (out of 255).": "Solo se envía una imagen cuando algún LED cambiaría al menos esto (de 255).",
  "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon.": "Un perfil guarda todo el aspecto: efecto, colores, velocidad, brillo y el aspecto propio de cada dispositivo. Guardar con un nombre que ya existe lo reemplaza. Cambia de uno a otro aquí o desde el icono junto al reloj.",
@@ -22,6 +23,7 @@
  "Akari is ready": "Akari está listo",
  "Akari kept a copy of the damaged file beside it. Set up your look again.": "Akari guardó al lado una copia del archivo dañado. Vuelve a configurar tu aspecto.",
  "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all.": "Akari conoce el fabricante, pero todavía no sabe hablar con estos. Puede que algunos no tengan luces.",
+ "Akari lights this one": "Akari ilumina este",
  "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list.": "Akari nunca anota nombres de dispositivos, archivos o carpetas, ni nada que hayas escrito. La lista se queda en este PC y nunca se envía. Las entradas de más de 30 días desaparecen. Al desactivarla también se borra la lista.",
  "Akari runs as administrator and keeps no list then.": "Akari se ejecuta como administrador y entonces no lleva ninguna lista.",
  "Akari was copied, but Windows did not add it to Installed apps. Try again.": "Akari se copió, pero Windows no lo añadió a las aplicaciones instaladas. Inténtalo de nuevo.",
@@ -142,6 +144,7 @@
  "It stopped because of a fault of ours. The fans ran at full speed.": "Se detuvo por un fallo nuestro. Los ventiladores giraron al máximo.",
  "Keep a list of problems": "Llevar una lista de problemas",
  "LANGUAGE": "IDIOMA",
+ "Left alone": "Sin tocar",
  "Light": "Claro",
  "Light blue": "Celeste",
  "Light the devices to match": "Iluminar los dispositivos a juego",
@@ -363,22 +366,10 @@
  "unplugged": "desconectado",
  "web answer {n}": "respuesta web {n}",
  "{MAX_PROFILES} profiles is the limit; delete one first": "{MAX_PROFILES} perfiles es el límite; elimina uno primero",
- "{n} devices": [
-  "{n} dispositivo",
-  "{n} dispositivos"
- ],
- "{n} fans": [
-  "{n} ventilador",
-  "{n} ventiladores"
- ],
- "{n} lights": [
-  "{n} luz",
-  "{n} luces"
- ],
- "{n} times": [
-  "{n} vez",
-  "{n} veces"
- ],
+ "{n} devices": ["{n} dispositivo", "{n} dispositivos"],
+ "{n} fans": ["{n} ventilador", "{n} ventiladores"],
+ "{n} lights": ["{n} luz", "{n} luces"],
+ "{n} times": ["{n} vez", "{n} veces"],
  "{p}% brightness": "{p} % de brillo",
  "{v} fps": "{v} ips",
  "{v}× speed": "{v}× de velocidad",
