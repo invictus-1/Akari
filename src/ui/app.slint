@@ -74,6 +74,81 @@ export component Caption inherits Text {
     wrap: word-wrap;
 }
 
+/// The line around whatever the keyboard is on. Only shown to somebody who uses the keyboard.
+component Ring inherits Rectangle {
+    in property <bool> on;
+    in property <length> round: 11px;
+    in property <length> gap: 3px;
+    // Always there, only not seen: making and dropping it at each step made Slint lose track of where the keyboard is, and screen
+    // readers fell silent.
+    Rectangle {
+        visible: root.on;
+        x: -root.gap;
+        y: -root.gap;
+        width: root.width + 2 * root.gap;
+        height: root.height + 2 * root.gap;
+        border-width: 2px;
+        border-color: Theme.ink;
+        border-radius: root.round;
+    }
+}
+
+/// The keyboard on one control: Space, and Enter unless the control leaves that to the window.
+component Keys inherits FocusScope {
+    in property <length> round: 11px;
+    in property <bool> enter: true;
+    property <bool> shown;
+    callback act();
+    focus-on-click: false;
+    focus-gained(why) => {
+        if (why == FocusReason.tab-navigation) { root.shown = true; }
+        if (why == FocusReason.programmatic || why == FocusReason.pointer-click) { root.shown = false; }
+    }
+    key-pressed(e) => {
+        if (e.text == " " || (root.enter && e.text == Key.Return)) {
+            root.shown = true;
+            if (!e.repeat) { root.act(); }
+            return accept;
+        }
+        reject
+    }
+    Ring { on: root.has-focus && root.shown; round: root.round; }
+}
+
+/// The keyboard on a group of choices: one stop for Tab, the arrows walk, Space or Enter picks. Walking alone picks nothing, so
+/// nobody loses a look they haven't saved on the way to another one.
+component Picks inherits FocusScope {
+    in property <int> count;
+    in property <int> selected;
+    in property <int> per-row: 1;
+    out property <int> at;
+    out property <bool> shown;
+    /// The choice to draw the line around, or -1.
+    out property <int> ring: root.has-focus && root.shown ? root.at : -1;
+    callback pick(int);
+    focus-on-click: false;
+    focus-gained(why) => {
+        if (why == FocusReason.tab-navigation) { root.shown = true; }
+        if (why == FocusReason.programmatic || why == FocusReason.pointer-click) { root.shown = false; }
+        if (why != FocusReason.window-activation) { root.at = max(0, min(root.count - 1, root.selected)); }
+    }
+    function go(i: int) { root.shown = true; if (i >= 0 && i < root.count) { root.at = i; } }
+    key-pressed(e) => {
+        if (e.text == Key.LeftArrow) { root.go(root.at - 1); return accept; }
+        if (e.text == Key.RightArrow) { root.go(root.at + 1); return accept; }
+        if (e.text == Key.UpArrow) { root.go(root.at - root.per-row); return accept; }
+        if (e.text == Key.DownArrow) { root.go(root.at + root.per-row); return accept; }
+        if (e.text == Key.Home) { root.go(0); return accept; }
+        if (e.text == Key.End) { root.go(root.count - 1); return accept; }
+        if (e.text == " " || e.text == Key.Return) {
+            root.shown = true;
+            if (!e.repeat && root.at < root.count) { root.pick(root.at); }
+            return accept;
+        }
+        reject
+    }
+}
+
 component Panel inherits Rectangle {
     background: Theme.surface-1;
     border-width: 1px;
@@ -83,11 +158,13 @@ component Panel inherits Rectangle {
 
 export component Btn inherits Rectangle {
     in property <string> text;
+    /// For a screen reader, where the text alone doesn't say what the button is for.
+    in property <string> says: root.text;
     in property <bool> primary: false;
     in property <bool> enabled: true;
     callback clicked();
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.says;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     height: 34px;
@@ -100,15 +177,17 @@ export component Btn inherits Rectangle {
     background: strong ? Theme.accent : (ta.has-hover && enabled ? Theme.surface-2 : transparent);
     opacity: enabled ? 1 : 0.45;
     label := Text {
+        accessible-role: none;
         text: root.text;
         font-weight: 500;
         color: strong ? Theme.on-accent : Theme.ink;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    keys := Keys { enabled: root.enabled; act => { root.clicked(); } }
     ta := TouchArea {
         mouse-cursor: enabled ? pointer : default;
-        clicked => { if (root.enabled) { root.clicked(); } }
+        clicked => { if (root.enabled) { keys.focus(); root.clicked(); } }
     }
 }
 
@@ -139,14 +218,15 @@ export component Switch inherits HorizontalLayout {
             border-radius: 7px;
             background: root.checked ? Theme.on-accent : Theme.ink-muted;
         }
+        keys := Keys { round: 14px; enter: false; act => { root.toggled(!root.checked); } }
         TouchArea {
             mouse-cursor: pointer;
             // Only asks: `checked` stays bound to the real state, which moves it when the
             // change goes through. Assigning it here would cut that binding for good.
-            clicked => { root.toggled(!root.checked); }
+            clicked => { keys.focus(); root.toggled(!root.checked); }
         }
     }
-    Text { text: root.text; vertical-alignment: center; color: Theme.ink; }
+    Text { accessible-role: none; text: root.text; vertical-alignment: center; color: Theme.ink; }
 }
 
 // Track + thumb slider. `changed` fires while dragging with the stepped value.
@@ -157,8 +237,20 @@ component RgbSlider inherits Rectangle {
     in property <float> step: 1;
     in property <brush> track: Theme.surface-2;
     in property <bool> filled: true;
+    /// For a screen reader: what it sets, and how its value is said ("23:00", "80%").
+    in property <string> name;
+    in property <string> says: round(root.value);
     callback changed(float);
     height: 22px;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: root.says;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.put(root.value + root.step); }
+    accessible-action-decrement => { root.put(root.value - root.step); }
+    accessible-action-set-value(v) => { if (v.is-float()) { root.put(v.to-float()); } }
     property <float> frac: max(0, min(1, (root.value - root.minimum) / (root.maximum - root.minimum)));
     Rectangle {
         y: (parent.height - 4px) / 2;
@@ -184,11 +276,33 @@ component RgbSlider inherits Rectangle {
         border-width: 2px;
         border-color: Theme.accent;
     }
+    keys := FocusScope {
+        property <bool> shown;
+        focus-on-click: false;
+        focus-gained(why) => {
+            if (why == FocusReason.tab-navigation) { self.shown = true; }
+            if (why == FocusReason.programmatic || why == FocusReason.pointer-click) { self.shown = false; }
+        }
+        function by(steps: float) { self.shown = true; root.put(root.value + steps * root.step); }
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { self.by(-1); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { self.by(1); return accept; }
+            if (e.text == Key.PageDown) { self.by(-10); return accept; }
+            if (e.text == Key.PageUp) { self.by(10); return accept; }
+            if (e.text == Key.Home) { self.shown = true; root.put(root.minimum); return accept; }
+            if (e.text == Key.End) { self.shown = true; root.put(root.maximum); return accept; }
+            reject
+        }
+        Ring { on: keys.has-focus && keys.shown; }
+    }
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) {
                 root.set-from(self.mouse-x);
+            }
+            if (e.kind == PointerEventKind.up) {
+                keys.focus();
             }
         }
         moved => {
@@ -198,7 +312,10 @@ component RgbSlider inherits Rectangle {
         }
     }
     function set-from(x: length) {
-        root.value = round((root.minimum + max(0, min(1, x / root.width)) * (root.maximum - root.minimum)) / root.step) * root.step;
+        root.put(root.minimum + max(0, min(1, x / root.width)) * (root.maximum - root.minimum));
+    }
+    function put(v: float) {
+        root.value = max(root.minimum, min(root.maximum, round(v / root.step) * root.step));
         root.changed(root.value);
     }
 }
@@ -216,8 +333,10 @@ component SliderRow inherits HorizontalLayout {
     VerticalLayout {
         spacing: 4px;
         horizontal-stretch: 1;
-        Text { text: root.label; color: Theme.ink; }
+        Text { accessible-role: none; text: root.label; color: Theme.ink; }
         RgbSlider {
+            name: root.label;
+            says: root.readout;
             value <=> root.value;
             minimum: root.minimum;
             maximum: root.maximum;
@@ -226,6 +345,7 @@ component SliderRow inherits HorizontalLayout {
         }
     }
     Text {
+        accessible-role: none;
         text: root.readout;
         // Not the number font: it lacks Chinese signs.
         width: root.room;
@@ -241,13 +361,26 @@ component Choices inherits Rectangle {
     in property <[string]> items;
     in property <int> selected;
     in property <int> per-row: 5;
+    /// What is chosen here, for a screen reader.
+    in property <string> name;
     callback picked(int);
+    accessible-role: radio-group;
+    accessible-label: root.name;
+    accessible-delegate-focus: keys.at;
     property <int> rows: Math.ceil(root.items.length / root.per-row);
     property <length> cell: (root.width - 4px) / root.per-row;
     background: Theme.surface-2;
     border-radius: 8px;
     height: 4px + root.rows * 34px;
+    keys := Picks { count: root.items.length; selected: root.selected; per-row: root.per-row; pick(i) => { root.picked(i); } }
     for item[i] in root.items: Rectangle {
+        accessible-role: radio-button;
+        accessible-label: item;
+        accessible-checkable: true;
+        accessible-checked: i == root.selected;
+        accessible-item-index: i;
+        accessible-item-count: root.items.length;
+        accessible-action-default => { root.picked(i); }
         x: 4px + Math.mod(i, root.per-row) * root.cell;
         y: 4px + Math.floor(i / root.per-row) * 34px;
         width: root.cell - 4px;
@@ -255,6 +388,7 @@ component Choices inherits Rectangle {
         border-radius: 4px;
         background: i == root.selected ? Theme.accent : transparent;
         Text {
+            accessible-role: none;
             width: parent.width - 8px;
             text: item;
             overflow: elide;
@@ -265,8 +399,9 @@ component Choices inherits Rectangle {
         }
         ta := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.picked(i); }
+            clicked => { keys.focus(); root.picked(i); }
         }
+        Ring { on: keys.ring == i; gap: 1px; round: 5px; }
     }
 }
 
@@ -274,20 +409,34 @@ component Segmented inherits Rectangle {
     in property <[string]> items;
     in property <int> selected;
     in property <bool> stretch: true;
+    /// What is chosen here, for a screen reader.
+    in property <string> name;
     callback picked(int);
+    accessible-role: radio-group;
+    accessible-label: root.name;
+    accessible-delegate-focus: keys.at;
     background: Theme.surface-2;
     border-radius: 8px;
     height: 38px;
+    keys := Picks { count: root.items.length; selected: root.selected; pick(i) => { root.picked(i); } }
     HorizontalLayout {
         padding: 4px;
         spacing: 4px;
         alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
         for item[i] in root.items: Rectangle {
+            accessible-role: radio-button;
+            accessible-label: item;
+            accessible-checkable: true;
+            accessible-checked: i == root.selected;
+            accessible-item-index: i;
+            accessible-item-count: root.items.length;
+            accessible-action-default => { root.picked(i); }
             horizontal-stretch: root.stretch ? 1 : 0;
             min-width: t.preferred-width + 24px;
             border-radius: 4px;
             background: i == root.selected ? Theme.accent : transparent;
             t := Text {
+                accessible-role: none;
                 text: item;
                 font-weight: 500;
                 horizontal-alignment: center;
@@ -296,8 +445,9 @@ component Segmented inherits Rectangle {
             }
             ta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.picked(i); }
+                clicked => { keys.focus(); root.picked(i); }
             }
+            Ring { on: keys.ring == i; gap: 1px; round: 5px; }
         }
     }
 }
@@ -311,8 +461,12 @@ component ThemeCard inherits Rectangle {
     border-radius: 10px;
     border-width: root.selected ? 2px : 1px;
     border-color: root.selected ? Theme.accent : (ta.has-hover ? Theme.line-strong : Theme.line);
-    accessible-role: button;
-    accessible-label: T.s(root.look.name) + (root.selected ? ", " + T.s("in use") : "");
+    in property <bool> ring;
+    accessible-role: radio-button;
+    accessible-label: T.s(root.look.name);
+    accessible-description: T.s(root.look.about);
+    accessible-checkable: true;
+    accessible-checked: root.selected;
     accessible-action-default => { root.clicked(); }
     Rectangle {
         x: 4px; y: 4px;
@@ -323,7 +477,7 @@ component ThemeCard inherits Rectangle {
         Rectangle { x: 0; width: 28px; background: root.look.s1; }
         Rectangle { x: 10px; y: 14px; width: 8px; height: 8px; border-radius: 4px; background: root.look.accent; }
         for i in 2: Rectangle { x: 10px; y: 32px + i * 18px; width: 8px; height: 8px; border-radius: 4px; background: root.look.off; }
-        Text { x: 40px; y: 12px; text: T.s(root.look.name); color: root.look.ink; font-size: 13px; font-weight: 600; }
+        Text { accessible-role: none; x: 40px; y: 12px; text: T.s(root.look.name); color: root.look.ink; font-size: 13px; font-weight: 600; }
         Rectangle { x: 40px; y: 40px; width: parent.width - 52px; height: 5px; border-radius: 2.5px; background: root.look.off; }
         Rectangle { x: 40px; y: 40px; width: (parent.width - 52px) * 0.6; height: 5px; border-radius: 2.5px; background: root.look.accent; }
         Rectangle { x: 40px; y: 58px; width: 46px; height: 14px; border-radius: 5px; background: root.look.accent; }
@@ -333,12 +487,19 @@ component ThemeCard inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    Ring { on: root.ring; round: 13px; }
 }
 
 component NavItem inherits Rectangle {
     in property <string> text;
     in property <bool> active;
+    in property <bool> ring;
     callback clicked();
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
     height: 36px;
     border-radius: 8px;
     background: active || ta.has-hover ? Theme.surface-2 : transparent;
@@ -353,6 +514,7 @@ component NavItem inherits Rectangle {
             background: root.active ? Theme.accent : Theme.led-off;
         }
         Text {
+            accessible-role: none;
             text: root.text;
             font-weight: 500;
             vertical-alignment: center;
@@ -363,6 +525,7 @@ component NavItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    Ring { on: root.ring; gap: 0px; round: 8px; }
 }
 
 component Pill inherits HorizontalLayout {
@@ -406,7 +569,7 @@ component Notice inherits Rectangle {
         padding: 10px;
         padding-left: 16px;
         spacing: 12px;
-        Text { text: root.text; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+        Text { accessible-live-region: polite; text: root.text; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
         Btn { horizontal-stretch: 0; text: root.button; clicked => { root.act(); } }
         Btn { horizontal-stretch: 0; text: T.s("OK"); clicked => { root.leave(); } }
     }
@@ -417,16 +580,18 @@ component TileView inherits Panel {
     height: 72px;
     min-width: 120px;
     horizontal-stretch: 1;
+    accessible-role: text;
+    accessible-label: root.tile.label + ": " + root.tile.value + " " + root.tile.unit;
     VerticalLayout {
         padding: 12px;
         padding-left: 16px;
         spacing: 4px;
-        Label { text: root.tile.label; }
+        Label { accessible-role: none; text: root.tile.label; }
         HorizontalLayout {
             spacing: 4px;
             alignment: start;
-            Text { text: root.tile.value; font-family: Theme.mono; font-size: 24px; color: Theme.ink; vertical-alignment: bottom; }
-            Text { text: root.tile.unit; font-family: Theme.mono; font-size: 13px; color: Theme.ink-muted; vertical-alignment: bottom; }
+            Text { accessible-role: none; text: root.tile.value; font-family: Theme.mono; font-size: 24px; color: Theme.ink; vertical-alignment: bottom; }
+            Text { accessible-role: none; text: root.tile.unit; font-family: Theme.mono; font-size: 13px; color: Theme.ink-muted; vertical-alignment: bottom; }
         }
     }
 }
@@ -439,12 +604,14 @@ component ColorField inherits VerticalLayout {
     in-out property <float> hue;
     in-out property <float> sat;
     in property <[color]> presets;
+    /// The same colors in words, in the order of PRESETS in akari.rs.
+    property <[string]> named: [T.s("Purple"), T.s("Red"), T.s("Orange"), T.s("Yellow"), T.s("Green"), T.s("Light blue"), T.s("Blue"), T.s("White")];
     in-out property <bool> editing;
     callback pick(color);
     callback hex-edited(string);
     callback hue-sat(float, float);
     spacing: 8px;
-    Text { text: root.title; color: Theme.ink; }
+    Text { accessible-role: none; text: root.title; color: Theme.ink; }
     HorizontalLayout {
         spacing: 12px;
         alignment: start;
@@ -464,6 +631,7 @@ component ColorField inherits VerticalLayout {
             border-color: hex-input.has-focus ? Theme.accent : Theme.line-strong;
             background: Theme.surface-2;
             hex-input := TextInput {
+                accessible-label: root.title;
                 x: 12px;
                 width: parent.width - 24px;
                 height: parent.height;
@@ -478,10 +646,21 @@ component ColorField inherits VerticalLayout {
             }
         }
     }
+    Rectangle {
+    height: 22px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-delegate-focus: dots.at;
+    dots := Picks { count: root.presets.length; selected: -1; per-row: root.presets.length; pick(i) => { root.pick(root.presets[i]); } }
     HorizontalLayout {
         spacing: 8px;
         alignment: start;
-        for c in root.presets: Rectangle {
+        for c[i] in root.presets: Rectangle {
+            accessible-role: button;
+            accessible-label: root.named[i];
+            accessible-item-index: i;
+            accessible-item-count: root.presets.length;
+            accessible-action-default => { root.pick(c); }
             width: 22px;
             height: 22px;
             border-radius: 11px;
@@ -492,7 +671,9 @@ component ColorField inherits VerticalLayout {
                 mouse-cursor: pointer;
                 clicked => { root.pick(c); }
             }
+            Ring { on: dots.ring == i; round: 14px; }
         }
+    }
     }
     Rectangle {
         height: 22px;
@@ -509,6 +690,8 @@ component ColorField inherits VerticalLayout {
             Rectangle { background: @linear-gradient(90deg, #ff00ff 0%, #ff0000 100%); }
         }
         RgbSlider {
+            name: root.title + ", " + T.s("Hue");
+            says: round(root.hue) + "°";
             value <=> root.hue;
             maximum: 360;
             filled: false;
@@ -517,6 +700,8 @@ component ColorField inherits VerticalLayout {
         }
     }
     RgbSlider {
+        name: root.title + ", " + T.s("Saturation");
+        says: round(root.sat) + "%";
         value <=> root.sat;
         maximum: 100;
         filled: false;
@@ -536,11 +721,13 @@ component TextField inherits Rectangle {
     border-color: input.has-focus ? Theme.accent : Theme.line-strong;
     background: Theme.surface-2;
     if root.text == "": Text {
+        accessible-role: none;
         x: 12px;
         text: root.placeholder;
         color: Theme.ink-muted;
     }
     input := TextInput {
+        accessible-label: root.placeholder;
         x: 12px;
         width: parent.width - 24px;
         height: parent.height;
@@ -701,6 +888,10 @@ export component AppWindow inherits Window {
     callback curve-release();
     callback curve-add(float, float);
     callback curve-remove(float, float, float, float);
+    /// The same from the keyboard: a point, degrees, percent. The other two say which point is next.
+    callback curve-nudge(int, float, float);
+    callback curve-insert(int) -> int;
+    callback curve-drop(int) -> int;
     callback curve-reset();
     callback curve-save();
     callback reset-minmax();
@@ -758,13 +949,19 @@ export component AppWindow inherits Window {
                         Text { text: "灯り"; font-size: 12px; color: Theme.ink-muted; }
                     }
                 }
+                Rectangle {
+                    accessible-role: tab-list;
+                    accessible-delegate-focus: nav.at;
+                    nav := Picks { count: 6; selected: root.page; pick(i) => { root.navigate(i); } }
                 VerticalLayout {
                     spacing: 2px;
                     for name[i] in [T.s("Lighting"), T.s("Fans"), T.s("Sensors"), T.s("Devices"), T.s("Settings"), T.s("Problems")]: NavItem {
                         text: name;
                         active: root.page == i;
-                        clicked => { root.navigate(i); }
+                        ring: nav.ring == i;
+                        clicked => { nav.focus(); root.navigate(i); }
                     }
+                }
                 }
                 Rectangle { vertical-stretch: 1; }
                 Rectangle {
@@ -810,7 +1007,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         padding: 12px;
                         padding-left: 16px;
-                        Text { text: root.error-text; color: Theme.ink; wrap: word-wrap; }
+                        Text { accessible-live-region: polite; text: root.error-text; color: Theme.ink; wrap: word-wrap; }
                     }
                 }
 
@@ -872,6 +1069,7 @@ export component AppWindow inherits Window {
                                 Caption { text: root.profiles.length > 0 && root.profile-index < 0 ? T.s("The current look isn't saved") : ""; }
                             }
                             if root.profiles.length > 0: Choices {
+                                name: T.s("PROFILES");
                                 items: root.profiles;
                                 selected: root.profile-index;
                                 picked(i) => {
@@ -910,6 +1108,7 @@ export component AppWindow inherits Window {
                             spacing: 12px;
                             Label { text: T.s("APPLIES TO"); }
                             Choices {
+                                name: T.s("APPLIES TO");
                                 items: root.targets;
                                 selected: root.target-index;
                                 per-row: 4;
@@ -940,6 +1139,7 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             Label { text: T.s("EFFECT"); }
                             Choices {
+                                name: T.s("EFFECT");
                                 items: root.effects;
                                 selected: root.lights-off ? -1 : root.effect-index;
                                 per-row: 6;
@@ -1022,9 +1222,10 @@ export component AppWindow inherits Window {
                                     }
                                     HorizontalLayout {
                                         spacing: 12px;
-                                        Text { text: T.s("Follows"); color: Theme.ink; vertical-alignment: center; horizontal-stretch: 0; }
+                                        Text { accessible-role: none; text: T.s("Follows"); color: Theme.ink; vertical-alignment: center; horizontal-stretch: 0; }
                                         Segmented {
                                             horizontal-stretch: 1;
+                                            name: T.s("Follows");
                                             items: [T.s("Hottest of both"), "CPU", "GPU"];
                                             selected: root.thermal-source;
                                             picked(i) => { root.set-thermal-source(i); }
@@ -1078,6 +1279,7 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 12px;
                                 Segmented {
+                                    name: T.s("Fan control");
                                     items: root.pump-known ? [T.s("CPU curve"), T.s("GPU curve"), T.s("AIO fans")] : [T.s("CPU curve"), T.s("GPU curve")];
                                     selected: root.curve-tab;
                                     stretch: false;
@@ -1105,6 +1307,7 @@ export component AppWindow inherits Window {
                                 height: 320px;
                                 // y-axis labels
                                 for i in 6: Text {
+                                    accessible-role: none;
                                     x: 0;
                                     width: 36px;
                                     y: plot.y + plot.height * (1 - i / 5) - 8px;
@@ -1116,6 +1319,7 @@ export component AppWindow inherits Window {
                                 }
                                 // x-axis labels
                                 for i in 9: Text {
+                                    accessible-role: none;
                                     x: plot.x + plot.width * i / 8 - 16px;
                                     width: 32px;
                                     y: plot.y + plot.height + 8px;
@@ -1203,7 +1407,50 @@ export component AppWindow inherits Window {
                                         font-size: 12px;
                                         color: Theme.ink;
                                     }
+                                    Rectangle {
+                                    accessible-role: groupbox;
+                                    accessible-label: root.curve-tab == 0 ? T.s("CPU curve") : root.curve-tab == 1 ? T.s("GPU curve") : T.s("AIO fans");
+                                    accessible-delegate-focus: dot.at;
+                                    dot := FocusScope {
+                                        property <int> at;
+                                        property <bool> shown;
+                                        property <int> last: root.curve-points.length - 1;
+                                        focus-on-click: false;
+                                        focus-gained(why) => {
+                                            if (why == FocusReason.tab-navigation) { self.shown = true; }
+                                            if (why == FocusReason.programmatic || why == FocusReason.pointer-click) { self.shown = false; }
+                                            self.at = max(0, min(self.last, self.at));
+                                        }
+                                        key-pressed(e) => {
+                                            self.shown = true;
+                                            self.at = max(0, min(self.last, self.at));
+                                            if (e.text == Key.LeftArrow) {
+                                                if (e.modifiers.control) { root.curve-nudge(self.at, -1, 0); } else { self.at = max(0, self.at - 1); }
+                                                return accept;
+                                            }
+                                            if (e.text == Key.RightArrow) {
+                                                if (e.modifiers.control) { root.curve-nudge(self.at, 1, 0); } else { self.at = min(self.last, self.at + 1); }
+                                                return accept;
+                                            }
+                                            if (e.text == Key.UpArrow) { root.curve-nudge(self.at, 0, 1); return accept; }
+                                            if (e.text == Key.DownArrow) { root.curve-nudge(self.at, 0, -1); return accept; }
+                                            if (e.text == Key.PageUp) { root.curve-nudge(self.at, 0, 10); return accept; }
+                                            if (e.text == Key.PageDown) { root.curve-nudge(self.at, 0, -10); return accept; }
+                                            if (e.text == Key.Home) { self.at = 0; return accept; }
+                                            if (e.text == Key.End) { self.at = self.last; return accept; }
+                                            if (e.text == Key.Insert) { self.at = root.curve-insert(self.at); return accept; }
+                                            if (e.text == Key.Delete) { self.at = root.curve-drop(self.at); return accept; }
+                                            reject
+                                        }
+                                    }
                                     for pt[i] in root.curve-points: Rectangle {
+                                        accessible-role: slider;
+                                        accessible-label: round(pt.t) + " °C";
+                                        accessible-value: round(pt.p) + "%";
+                                        accessible-item-index: i;
+                                        accessible-item-count: root.curve-points.length;
+                                        accessible-action-increment => { root.curve-nudge(i, 0, 1); }
+                                        accessible-action-decrement => { root.curve-nudge(i, 0, -1); }
                                         x: parent.width * (pt.t - 20) / 80 - 7px;
                                         y: parent.height * (1 - pt.p / 100) - 7px;
                                         width: 14px;
@@ -1212,6 +1459,8 @@ export component AppWindow inherits Window {
                                         border-width: 2px;
                                         border-color: Theme.accent;
                                         background: i == root.drag-index ? Theme.accent : Theme.surface-1;
+                                        Ring { on: dot.has-focus && dot.shown && dot.at == i; round: 11px; gap: 4px; }
+                                    }
                                     }
                                     TouchArea {
                                         mouse-cursor: root.drag-index >= 0 ? grabbing : crosshair;
@@ -1238,6 +1487,7 @@ export component AppWindow inherits Window {
                             Caption {
                                 text: root.curve-caption;
                             }
+                            Caption { text: T.s("With the keyboard: left and right choose a point, up and down change its speed, Ctrl with left and right its temperature. Insert adds a point, Delete removes one."); }
                         }
                     }
                 }
@@ -1275,6 +1525,8 @@ export component AppWindow inherits Window {
                             }
                             for row in root.sensor-rows: Rectangle {
                                 height: row.group ? 44px : 32px;
+                                accessible-role: text;
+                                accessible-label: row.group ? row.label : row.label + ": " + row.current + ", " + T.s("MIN") + " " + row.min + ", " + T.s("MAX") + " " + row.max;
                                 Rectangle {
                                     y: parent.height - 1px;
                                     height: 1px;
@@ -1283,6 +1535,7 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     padding-top: row.group ? 12px : 0;
                                     Text {
+                                        accessible-role: none;
                                         text: row.label;
                                         horizontal-stretch: 1;
                                         vertical-alignment: center;
@@ -1290,6 +1543,7 @@ export component AppWindow inherits Window {
                                         color: Theme.ink;
                                     }
                                     Text {
+                                        accessible-role: none;
                                         text: row.current;
                                         width: 120px;
                                         horizontal-alignment: right;
@@ -1299,6 +1553,7 @@ export component AppWindow inherits Window {
                                         color: Theme.ink;
                                     }
                                     Text {
+                                        accessible-role: none;
                                         text: row.min;
                                         width: 100px;
                                         horizontal-alignment: right;
@@ -1308,6 +1563,7 @@ export component AppWindow inherits Window {
                                         color: Theme.ink-muted;
                                     }
                                     Text {
+                                        accessible-role: none;
                                         text: row.max;
                                         width: 100px;
                                         horizontal-alignment: right;
@@ -1372,6 +1628,7 @@ export component AppWindow inherits Window {
                                         alignment: center;
                                         Btn {
                                             text: T.s("Customize");
+                                            says: T.s("Customize") + ": " + d.name;
                                             clicked => { root.customize-device(i); }
                                         }
                                     }
@@ -1421,14 +1678,26 @@ export component AppWindow inherits Window {
                             padding: 16px;
                             spacing: 16px;
                             Label { text: T.s("THEME"); }
+                            Rectangle {
+                            accessible-role: radio-group;
+                            accessible-label: T.s("THEME");
+                            accessible-delegate-focus: cards.at;
+                            cards := Picks { count: 10; per-row: 5; selected: Theme.picked; pick(i) => { root.set-theme(i); } }
+                            VerticalLayout {
+                            spacing: 16px;
                             for r in 2: HorizontalLayout {
                                 spacing: 12px;
                                 for c in 5: ThemeCard {
                                     horizontal-stretch: 1;
                                     look: Theme.all[r * 5 + c];
                                     selected: Theme.picked == r * 5 + c;
-                                    clicked => { root.set-theme(r * 5 + c); }
+                                    ring: cards.ring == r * 5 + c;
+                                    accessible-item-index: r * 5 + c;
+                                    accessible-item-count: 10;
+                                    clicked => { cards.focus(); root.set-theme(r * 5 + c); }
                                 }
+                            }
+                            }
                             }
                             HorizontalLayout {
                                 spacing: 16px;
@@ -1466,7 +1735,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     alignment: center;
                                     Text { text: "Akari " + root.own-version; font-weight: 600; color: Theme.ink; }
-                                    Text { text: root.update-text; color: root.update-bad ? Theme.warn : Theme.ink; wrap: word-wrap; }
+                                    Text { accessible-live-region: polite; text: root.update-text; color: root.update-bad ? Theme.warn : Theme.ink; wrap: word-wrap; }
                                 }
                                 if root.update-news: Btn { horizontal-stretch: 0; text: T.s("What's new"); clicked => { root.update-news-open(); } }
                                 if root.update-button != "": Btn { horizontal-stretch: 0; text: root.update-button; primary: root.update-primary; clicked => { root.update-act(); } }
@@ -1484,6 +1753,7 @@ export component AppWindow inherits Window {
                             }
                             Choices {
                                 per-row: 4;
+                                name: T.s("LANGUAGE");
                                 items: root.languages;
                                 selected: root.language;
                                 picked(i) => { root.set-language(i); }
@@ -1645,7 +1915,7 @@ export component AppWindow inherits Window {
                             Text { text: root.report; font-family: Theme.mono; font-size: 12px; color: Theme.ink; wrap: word-wrap; }
                         }
                     }
-                    if root.problems-said != "": Text { text: root.problems-said; color: Theme.ink; wrap: word-wrap; }
+                    if root.problems-said != "": Text { accessible-live-region: polite; text: root.problems-said; color: Theme.ink; wrap: word-wrap; }
                 }
             }
         }

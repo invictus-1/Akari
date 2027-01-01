@@ -83,8 +83,11 @@ export component SetupWindow inherits Window {
         }
     }
 
-    FocusScope {
+    // Keys a control doesn't take end up here, so Enter and Escape work wherever the keyboard is.
+    changed stage => { all.focus(); }
+    all := FocusScope {
         init => { self.focus(); }
+        focus-on-tab-navigation: false;
         key-pressed(e) => {
             if (e.text == Key.Escape) { root.leave(); return accept; }
             if (e.text == Key.Return && !root.removing && root.stage != 1) {
@@ -93,7 +96,6 @@ export component SetupWindow inherits Window {
             }
             reject
         }
-    }
 
     VerticalLayout {
         y: 250px;
@@ -118,6 +120,7 @@ export component SetupWindow inherits Window {
                 : root.had ? T.f("Version {v} takes the place of the one that is there. Your settings stay.", root.version) : T.f("All the lights of your PC in one place. Version {v}.", root.version);
             color: Theme.ink-muted;
             wrap: word-wrap;
+            accessible-live-region: polite;
         }
         if root.stage == 0 && !root.removing: VerticalLayout {
             spacing: 10px;
@@ -144,5 +147,6 @@ export component SetupWindow inherits Window {
             }
             if root.stage == 2 && !root.removing: Btn { primary: true; text: T.s("Open Akari"); clicked => { root.open(); } }
         }
+    }
     }
 }

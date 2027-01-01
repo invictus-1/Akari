@@ -50,6 +50,7 @@ The temperature of the processor needs the free driver [PawnIO](https://pawnio.e
 ## More
 
 - **Seven languages**: English, German, Spanish, Russian, Chinese, Japanese and Korean. It starts in the language of Windows, and Settings has the choice.
+- **Screen readers and the keyboard**: every control has a name, and everything works without a mouse, the fan curve too.
 - **Updates**: once a day, while the window is open, Akari asks GitHub for the newest version, unless you switch that off. Nothing is downloaded without a click, and only a setup with the suite's own signature is opened. Nothing else ever leaves your PC.
 - **A list of problems**, kept on your PC in fixed words and numbers, without names of devices or files. It makes a fault easier to find. You can read it, copy it, delete it or switch it off.
 

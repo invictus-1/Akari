@@ -19,7 +19,7 @@ use akari_core::{count, fill};
 use akari_core::effects::{Clock, Effect, Kind, parse_hex, to_hex};
 use akari_core::ipc::Client;
 use serde_json::{Value, json};
-use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -243,12 +243,50 @@ fn tidy(pts: &mut Vec<(f32, f32)>, floor: f32) {
     }
 }
 
+/// Moves point `i` by degrees and percent, never past its neighbours; says whether anything changed.
+fn nudge(pts: &mut Vec<(f32, f32)>, i: usize, dt: f32, dp: f32, floor: f32) -> bool {
+    let Some(&(t, p)) = pts.get(i) else { return false };
+    let before = pts.clone();
+    let lo = if i > 0 { pts[i - 1].0 + 1.0 } else { 20.0 };
+    let hi = if i + 1 < pts.len() { pts[i + 1].0 - 1.0 } else { 100.0 };
+    pts[i] = ((t + dt).clamp(lo, hi.max(lo)), p + dp);
+    tidy(pts, floor);
+    *pts != before
+}
+
+/// A new point halfway to the next one (or from the one before, at the end); its place, or nothing where there is no room.
+fn between(pts: &mut Vec<(f32, f32)>, i: usize) -> Option<usize> {
+    let i = i.min(pts.len().checked_sub(2)?);
+    let (a, b) = (pts[i], pts[i + 1]);
+    if b.0 - a.0 < 4.0 {
+        return None;
+    }
+    pts.insert(i + 1, (((a.0 + b.0) / 2.0).round(), ((a.1 + b.1) / 2.0).round()));
+    Some(i + 1)
+}
+
 fn fmt(v: f64, unit: &str) -> String {
     if unit == "rpm" || unit == "%" { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// Puts `rows` into a list that is already on the page, row by row. A new list would make every row anew, and a screen reader or the
+/// keyboard would lose its place in it each time a number changes.
+fn refill<T: Clone + PartialEq + 'static>(old: ModelRc<T>, rows: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    let Some(list) = old.as_any().downcast_ref::<VecModel<T>>() else { return set(model(rows)) };
+    while list.row_count() > rows.len() {
+        list.remove(list.row_count() - 1);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        match list.row_data(i) {
+            None => list.push(row),
+            Some(now) if now != row => list.set_row_data(i, row),
+            Some(_) => {}
+        }
+    }
 }
 
 fn strings(v: &[String]) -> ModelRc<slint::SharedString> {
@@ -489,10 +527,10 @@ fn render(ui: &AppWindow) {
             }
         }
         if a.changed("tiles_temp", &temps) {
-            ui.set_tiles_temp(model(temps));
+            refill(ui.get_tiles_temp(), temps, |m| ui.set_tiles_temp(m));
         }
         if a.changed("tiles_rpm", &rpms) {
-            ui.set_tiles_rpm(model(rpms));
+            refill(ui.get_tiles_rpm(), rpms, |m| ui.set_tiles_rpm(m));
         }
         if !a.curves_dirty {
             for (i, key) in CURVE_KEYS.iter().enumerate() {
@@ -528,7 +566,7 @@ fn render(ui: &AppWindow) {
             if rows.is_empty() { tr("No sensors yet. Processor and memory need PawnIO and Akari's temperature service: Settings, Change the setup.") } else { "" }.into(),
         );
         if a.changed("sensor_rows", &rows) {
-            ui.set_sensor_rows(model(rows));
+            refill(ui.get_sensor_rows(), rows, |m| ui.set_sensor_rows(m));
         }
 
         // Devices
@@ -559,7 +597,7 @@ fn render(ui: &AppWindow) {
             if devices.is_empty() { format!("{} {}", tr("No devices running."), again(a.state["status"].as_str().unwrap_or(""))) } else { String::new() }.into(),
         );
         if a.changed("devices", &devices) {
-            ui.set_devices(model(devices));
+            refill(ui.get_devices(), devices, |m| ui.set_devices(m));
         }
         let unknown: Vec<&str> = a.state["unknown"].as_array().into_iter().flatten().filter_map(|d| d.as_str()).collect();
         ui.set_theme_lit(c["effect"].as_str() == Some(theme(ui)) && !lights_off);
@@ -587,7 +625,7 @@ fn render(ui: &AppWindow) {
             })
             .collect();
         if a.changed("parts", &parts) {
-            ui.set_parts(model(parts));
+            refill(ui.get_parts(), parts, |m| ui.set_parts(m));
         }
 
         // Settings
@@ -613,7 +651,7 @@ fn render_curve(ui: &AppWindow, a: &mut App) {
     ui.set_curve_tab(a.tab as i32);
     let points: Vec<CurvePoint> = pts.iter().map(|&(t, p)| CurvePoint { t, p }).collect();
     if a.changed("curve_points", &points) {
-        ui.set_curve_points(model(points));
+        refill(ui.get_curve_points(), points, |m| ui.set_curve_points(m));
     }
     let plot = if a.plot.0 > 0.0 { a.plot } else { (800.0, 284.0) };
     ui.set_plot_w(plot.0);
@@ -1203,6 +1241,43 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         let ui = w.unwrap();
         with(|a| render_curve(&ui, a));
+    });
+    // The same with the keyboard or a screen reader, one step at a time.
+    let w = ui.as_weak();
+    ui.on_curve_nudge(move |i, dt, dp| {
+        with(|a| {
+            let (tab, i) = (a.tab, i as usize);
+            a.curves_dirty |= nudge(&mut a.curves[tab], i, dt, dp, CURVE_FLOOR[tab]);
+        });
+        let ui = w.unwrap();
+        with(|a| render_curve(&ui, a));
+    });
+    let w = ui.as_weak();
+    ui.on_curve_insert(move |i| {
+        let at = with(|a| {
+            let tab = a.tab;
+            let new = between(&mut a.curves[tab], i as usize);
+            a.curves_dirty |= new.is_some();
+            new.map_or(i, |n| n as i32)
+        });
+        let ui = w.unwrap();
+        with(|a| render_curve(&ui, a));
+        at
+    });
+    let w = ui.as_weak();
+    ui.on_curve_drop(move |i| {
+        let at = with(|a| {
+            let tab = a.tab;
+            let pts = &mut a.curves[tab];
+            if pts.len() > 2 && (i as usize) < pts.len() {
+                pts.remove(i as usize);
+                a.curves_dirty = true;
+            }
+            i.min(a.curves[tab].len() as i32 - 1)
+        });
+        let ui = w.unwrap();
+        with(|a| render_curve(&ui, a));
+        at
     });
     let w = ui.as_weak();
     ui.on_curve_reset(move || {

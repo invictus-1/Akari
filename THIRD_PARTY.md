@@ -7,5 +7,6 @@
 | [RaiderRGB](https://github.com/tokenrippers/RaiderRGB), Copyright (c) 2026 tokenrippers: the light bar and the lid light of the MSI Raider 16 Max | `src/lights/msi_laptop.rs` | MIT |
 | [PawnIO modules](https://github.com/namazso/PawnIO.Modules): reading the processor, the mainboard's sensors and the memory | `modules/` | LGPL 2.1, `modules/PawnIO-Modules-COPYING.txt` |
 | [Slint](https://slint.dev): the window | `src/ui/` | GPL 3.0 |
+| [AccessKit](https://accesskit.dev): tells screen readers what the window shows | built in with Slint | MIT or Apache 2.0 |
 
 The Rust libraries are listed in `Cargo.toml`.
