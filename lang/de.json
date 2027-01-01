@@ -273,7 +273,7 @@
  "The devices": "Die Geräte",
  "The first color while the PC is cool, fading to the second as it heats up. Costs nothing while the temperature holds.": "Die erste Farbe, solange der PC kühl ist, und sie wird zur zweiten, wenn er warm wird. Kostet nichts, solange die Temperatur gleich bleibt.",
  "The last time Akari ran": "Das letzte Mal, als Akari lief",
- "The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off.": "Die Lichter auf Speicherriegeln und fast allen Grafikkarten steuert Akari noch nicht. Sie behalten ihre eigenen, auch bei „Lichter aus“.",
+ "Akari leaves the lights on memory sticks alone, on purpose, and can't set those on nearly all graphics cards. They keep their own, also with Lights off.": "Die Lichter auf Speicherriegeln lässt Akari mit Absicht in Ruhe, und die auf fast allen Grafikkarten kann es nicht steuern. Sie behalten ihre eigenen, auch bei „Lichter aus“.",
  "The lights only update when the temperature moves, so holding steady costs nothing.": "Die Lichter ändern sich nur mit der Temperatur, also kostet Stillstand nichts.",
  "The list can't be read just now. Come back in a moment.": "Die Liste ist gerade nicht lesbar. Komm gleich noch einmal wieder.",
  "The list is empty.": "Die Liste ist leer.",

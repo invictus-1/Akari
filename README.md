@@ -35,7 +35,9 @@ Akari knows **about 900 devices by name** and finds them by itself, also when yo
 
 **Strips and fans can't say how long they are.** Set each on the Devices page until the last light is lit.
 
-**Not supported yet:** lights on memory and graphics cards, apart from the Radeon 6000. Devices that can only save colors for good are left out, and so are coolers whose lights can't be told apart from their pump. Recent wireless Logitech mice and keyboards, the first Lian Li Uni Hub for SL fans, ASRock boards and Alienware are missing too. The Devices page names what it found and can't light.
+**Left out on purpose:** lights on memory. They share a wire with the chip that tells the PC what memory it is, and a mix-up with another program there could ruin a stick.
+
+**Not supported yet:** lights on graphics cards, apart from the Radeon 6000. Devices that can only save colors for good are left out, and so are coolers whose lights can't be told apart from their pump. Recent wireless Logitech mice and keyboards, the first Lian Li Uni Hub for SL fans, ASRock boards and Alienware are missing too. The Devices page names what it found and can't light.
 
 **Close the maker's own program**, such as iCUE, Synapse, Armoury Crate or MSI Center. Two programs at once paint over each other. When Akari ends, devices get their own lights back where they can. MSI laptops keep the last color until their own program sets another.
 

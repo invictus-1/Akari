@@ -1652,7 +1652,7 @@ export component AppWindow inherits Window {
                     }
                     if root.devices.length > 0: Caption { text: T.s("A device you switch off here keeps its own lighting, and Akari doesn't touch it."); }
                     if root.devices.length > 0: Caption { text: T.s("If a device shows other colors or flickers, close its maker's own program, such as iCUE, Synapse or MSI Center. Two programs at once paint over each other."); }
-                    Caption { text: T.s("The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off."); }
+                    Caption { text: T.s("Akari leaves the lights on memory sticks alone, on purpose, and can't set those on nearly all graphics cards. They keep their own, also with Lights off."); }
                     if root.parts.length > 0: Panel {
                         VerticalLayout {
                             padding: 16px;
