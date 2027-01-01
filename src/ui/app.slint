@@ -45,7 +45,7 @@ export global Theme {
 export struct Tile { label: string, value: string, unit: string }
 export struct CurvePoint { t: float, p: float }
 export struct SensorRow { group: bool, label: string, current: string, min: string, max: string }
-export struct Device { name: string, detail: string, own: string }
+export struct Device { name: string, detail: string, own: string, trouble: string }
 export struct Part { device: string, index: int, label: string, readout: string, value: float, most: float }
 
 component Label inherits Text {
@@ -1291,7 +1291,7 @@ export component AppWindow inherits Window {
                                         alignment: center;
                                         spacing: 2px;
                                         Text { text: d.name; color: Theme.ink; }
-                                        Caption { text: d.own == "" ? d.detail : d.detail + "  ·  " + d.own; }
+                                        Caption { text: d.trouble != "" ? d.trouble : d.own == "" ? d.detail : d.detail == "" ? d.own : d.detail + "  ·  " + d.own; }
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 0;
@@ -1301,7 +1301,7 @@ export component AppWindow inherits Window {
                                             clicked => { root.customize-device(i); }
                                         }
                                     }
-                                    Pill { width: 140px; text: "Running"; tone: Theme.ok; }
+                                    Pill { width: 140px; text: d.trouble == "" ? "Running" : "Not started"; tone: d.trouble == "" ? Theme.ok : Theme.warn; }
                                 }
                             }
                         }

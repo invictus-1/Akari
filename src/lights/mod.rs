@@ -17,6 +17,9 @@ pub mod lamp_array;
 pub mod lian_li;
 pub mod wooting;
 
+#[cfg(test)]
+pub mod twin;
+
 use std::time::Duration;
 
 pub type Color = [u8; 3];

@@ -10,6 +10,7 @@ enum Told {
     Picture(Vec<Color>),
     Speed(f32),
     ToBoard,
+    Released,
 }
 
 struct Made {
@@ -39,6 +40,10 @@ impl Light for Made {
     }
     fn fans_to_board(&mut self) -> Result<(), String> {
         let _ = self.tell.send(Told::ToBoard);
+        Ok(())
+    }
+    fn release(&mut self) -> Result<(), String> {
+        let _ = self.tell.send(Told::Released);
         Ok(())
     }
 }
@@ -115,6 +120,7 @@ fn an_unplugged_device_is_noticed_and_comes_back_and_hurts_nobody() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(e.init_failed() && !e.lost_device());
+    assert_eq!(e.troubles(), [("Broken".to_string(), "no answer".to_string())].into());
     broken.store(true, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(400));
     (told_a.try_iter().count(), told_b.try_iter().count());
@@ -124,4 +130,15 @@ fn an_unplugged_device_is_noticed_and_comes_back_and_hurts_nobody() {
     broken.store(false, Ordering::SeqCst);
     next(&told_a, &[]);
     e.stop(StopMode::Leave);
+}
+
+#[test]
+fn an_exit_gives_the_lights_back_and_a_restart_does_not() {
+    for (mode, back) in [(StopMode::Leave, false), (StopMode::Sleep, false), (StopMode::LeaveFans, true), (StopMode::LeaveFansToBoard, true)] {
+        let (a, told, _) = made("Strip");
+        let e = Engine::with(settings(serde_json::json!({ "effect": "static" })), vec![a], None).unwrap();
+        next(&told, &[]);
+        e.stop(mode);
+        assert_eq!(told.try_iter().any(|t| matches!(t, Told::Released)), back, "{mode:?}");
+    }
 }

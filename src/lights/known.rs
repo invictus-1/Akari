@@ -20,9 +20,35 @@ pub struct Seen {
     pub path: CString,
 }
 
+/// A device that one of the makers' files knows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Model {
+    pub vendor: u16,
+    pub product: u16,
+    /// Which of its interfaces takes the lights: number, usage page, usage. None: any.
+    pub interface: Option<i32>,
+    pub page: Option<u16>,
+    pub usage: Option<u16>,
+    pub name: &'static str,
+    /// What the maker's file needs to know about it, such as which layout it has.
+    pub kind: u16,
+}
+
+/// One way of talking and every device that understands it.
+pub struct Family {
+    pub models: &'static [Model],
+    /// Starts talking. `about` is the device's own description of its messages and may be empty.
+    pub open: fn(wire: AnyWire, model: &Model, seen: &Seen, about: &[u8]) -> Result<Box<dyn Light>, String>,
+}
+
+/// Every maker's file. The first one that knows a device gets it.
+pub const FAMILIES: &[Family] = &[];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Driver {
     Standard,
+    /// Place in `FAMILIES`, and in the list of its models.
+    Maker { family: usize, model: usize },
     AsusAura,
     SlInfinity,
     Wooting { newer: bool },
@@ -55,8 +81,27 @@ fn driver(s: &Seen) -> Option<(&'static str, Driver)> {
             };
             (name, Driver::Wooting { newer: page == 0xFF55 })
         }
-        _ => return None,
+        _ => return FAMILIES.iter().enumerate().find_map(|(family, f)| {
+            let model = f.models.iter().position(|m| m.fits(s))?;
+            Some((f.models[model].name, Driver::Maker { family, model }))
+        }),
     })
+}
+
+impl Driver {
+    /// Somebody has seen it work on a real device.
+    pub fn tried(self) -> bool {
+        matches!(self, Driver::AsusAura | Driver::SlInfinity | Driver::Wooting { newer: true })
+    }
+}
+
+impl Model {
+    fn fits(&self, s: &Seen) -> bool {
+        (self.vendor, self.product) == (s.vendor, s.product)
+            && self.interface.is_none_or(|i| i == s.interface)
+            && self.page.is_none_or(|p| p == s.page)
+            && self.usage.is_none_or(|u| u == s.usage)
+    }
 }
 
 /// Makers whose devices usually have lights: theirs are named when we can't drive them yet.
@@ -138,6 +183,10 @@ pub fn look(api: &hidapi::HidApi) -> Vec<Seen> {
 pub fn open(found: &Found, wire: AnyWire, about: &[u8]) -> Result<Box<dyn Light>, String> {
     Ok(match found.driver {
         Driver::Standard => Box::new(LampArray::open(wire, about)?),
+        Driver::Maker { family, model } => {
+            let f = &FAMILIES[family];
+            return (f.open)(wire, &f.models[model], &found.seen, about);
+        }
         Driver::AsusAura => Box::new(AsusAura::open(wire)?),
         Driver::SlInfinity => Box::new(SlInfinity::open(wire)?),
         Driver::Wooting { newer } => Box::new(Wooting::open(wire, found.seen.product, newer, about)?),

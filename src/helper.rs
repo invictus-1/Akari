@@ -458,6 +458,8 @@ impl App {
             "devices": self.engine.as_ref().map(|e| e.devices().to_vec()).unwrap_or_default(),
             "pump_known": board::pump_known(),
             "unknown": self.engine.as_ref().map(|e| e.unknown().to_vec()).unwrap_or_default(),
+            "troubles": self.engine.as_ref().map(|e| e.troubles()).unwrap_or_default(),
+            "untried": self.engine.as_ref().map(|e| e.untried()).unwrap_or_default(),
             "zones": self.engine.as_ref().map(|e| e.zones()).unwrap_or_default(),
             "fan": fan,
             "version": env!("CARGO_PKG_VERSION"),

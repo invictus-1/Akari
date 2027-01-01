@@ -80,6 +80,8 @@ struct Shared {
     lost: AtomicBool,
     /// A device couldn't be started (often: not awake yet right after a resume).
     init_failed: AtomicBool,
+    /// Why, by the device's name.
+    troubles: Mutex<BTreeMap<String, String>>,
 }
 
 fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -119,14 +121,17 @@ impl Shared {
 /// What devices are left showing when the engine stops.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StopMode {
-    /// Exit, restart or update: lights keep their color and fans hold their speed, so nothing flickers or ramps in between.
+    /// Restart or update: lights keep their color and fans hold their speed, so nothing flickers or ramps in between.
     Leave = 0,
-    /// Like Leave, but fans go back to the motherboard header (`fans_on_exit: "motherboard"`).
+    /// Exit or uninstall: each device gets its own lighting back, where it has a way to do that, and
+    /// fans go back to the motherboard header (`fans_on_exit: "motherboard"`).
     LeaveFansToBoard = 1,
     /// The PC is going to sleep: lights dark.
     Sleep = 2,
     /// Windows is shutting down: lights dark.
     PowerOff = 3,
+    /// Like LeaveFansToBoard, but fans hold their speed.
+    LeaveFans = 4,
 }
 
 /// A device that is there, and how to start it.
@@ -206,6 +211,7 @@ impl Engine {
             live: AtomicUsize::new(jobs.len()),
             lost: AtomicBool::new(false),
             init_failed: AtomicBool::new(false),
+            troubles: Mutex::default(),
         });
         shared.refresh_fine_timer();
         let (started, cpu_start) = (Instant::now(), process_cpu_seconds());
@@ -237,6 +243,16 @@ impl Engine {
     /// keeps trying, but a replugged device needs a fresh start to be opened again.
     pub fn lost_device(&self) -> bool {
         self.shared.lost.load(Ordering::SeqCst)
+    }
+
+    /// The devices that couldn't be started, and why.
+    pub fn troubles(&self) -> BTreeMap<String, String> {
+        held(&self.shared.troubles).clone()
+    }
+
+    /// The devices whose driver nobody has tried on a real one yet.
+    pub fn untried(&self) -> Vec<&str> {
+        self.present.iter().filter(|f| !f.driver.tried()).map(|f| f.name.as_str()).collect()
     }
 
     /// A device couldn't be started.
@@ -298,7 +314,7 @@ impl Engine {
         self.fan_stop.store(true, Ordering::SeqCst);
         // Restarts and updates keep the pump at its speed; exit, sleep and shutdown give it back.
         if let Some(f) = &self.fan {
-            f.finish(mode != StopMode::Leave);
+            f.finish(!matches!(mode, StopMode::Leave | StopMode::LeaveFans));
         }
         self.shared.refresh_fine_timer();
         (process_cpu_seconds() - self.cpu_start, self.started.elapsed().as_secs_f64())
@@ -333,7 +349,9 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
         Ok(l) => l,
         Err(e) => {
             shared.init_failed.store(true, Ordering::SeqCst);
-            return eprintln!("[{name}] couldn't be started: {e}");
+            eprintln!("[{name}] couldn't be started: {e}");
+            held(&shared.troubles).insert(name, e);
+            return;
         }
     };
     println!("[{name}] ready in {:?}", t.elapsed());
@@ -417,6 +435,9 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
     let mode = shared.stop_mode.load(Ordering::SeqCst);
     if mode == StopMode::Sleep as u8 || mode == StopMode::PowerOff as u8 {
         let _ = light.show(&vec![[0; 3]; spots.len()]);
+    }
+    if (mode == StopMode::LeaveFansToBoard as u8 || mode == StopMode::LeaveFans as u8) && let Err(e) = light.release() {
+        eprintln!("[{name}] its own lighting didn't come back: {e}");
     }
     if fan.is_some() && mode == StopMode::LeaveFansToBoard as u8 && let Err(e) = light.fans_to_board() {
         eprintln!("[{name}] fans not handed back: {e}");

@@ -507,7 +507,10 @@ fn render(ui: &AppWindow) {
                         format!("Own look: {}", e.kind.label())
                     }
                 });
-                Device { name: name.into(), detail: detail.into(), own: own.into() }
+                let untried = a.state["untried"].as_array().is_some_and(|u| u.iter().any(|n| n == d));
+                let detail = if untried && detail.is_empty() { "New: nobody has tried this one with Akari yet" } else { detail };
+                let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| format!("Akari couldn't start it: {why}"));
+                Device { name: name.into(), detail: detail.into(), own: own.into(), trouble: trouble.into() }
             })
             .collect();
         ui.set_devices_empty(

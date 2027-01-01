@@ -290,3 +290,32 @@ fn a_device_is_found_once_and_strangers_are_named() {
     );
     assert_eq!(unknown, ["Keychron K0 Max", "Logitech G502 X"]);
 }
+
+/// Every model of every maker: silent, babbling, pulled out, too few and too many colors.
+#[test]
+fn no_model_of_any_maker_falls_over() {
+    use super::known::FAMILIES;
+    for (family, f) in FAMILIES.iter().enumerate() {
+        for (model, m) in f.models.iter().enumerate() {
+            assert!(!m.name.is_empty() && m.vendor != 0, "{m:04X?}");
+            let s = Seen { vendor: m.vendor, product: m.product, interface: m.interface.unwrap_or(0), page: m.page.unwrap_or(0), usage: m.usage.unwrap_or(0), ..Default::default() };
+            let (found, _) = sort(&[s]);
+            assert_eq!(found.len(), 1, "{} isn't found", m.name);
+            for babble in [None, Some(vec![]), Some(vec![0u8; 65]), Some(vec![0xFF; 65]), Some(vec![0xFF; 1024]), Some((0..=255u8).collect())] {
+                let (t, wire) = twin::twin(move |_, _| babble.clone().into_iter().collect());
+                let Ok(mut light) = open(&Found { name: "x".into(), driver: Driver::Maker { family, model }, seen: found[0].seen.clone() }, wire, &[]) else { continue };
+                let most: Vec<usize> = light.zones().iter().map(|z| z.most).collect();
+                set_counts(&mut *light, &most);
+                let spots = light.spots();
+                assert!(spots.iter().all(|(u, v)| (0.0..=1.0).contains(u) && (0.0..=1.0).contains(v)), "{}: a light outside", m.name);
+                assert!(spots.len() <= 4096, "{}: {} lights", m.name, spots.len());
+                for k in [0, 1, spots.len(), spots.len() + 500] {
+                    let _ = light.show(&many(k));
+                }
+                let _ = light.release();
+                t.lock().unwrap().gone = true;
+                let _ = light.show(&vec![[9; 3]; spots.len()]);
+            }
+        }
+    }
+}

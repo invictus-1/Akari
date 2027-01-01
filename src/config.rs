@@ -253,12 +253,12 @@ impl Config {
         self.profiles.iter().find(|p| p.look == look && p.device_effects == self.device_effects).map(|p| p.name.as_str())
     }
 
-    /// How to stop for an exit, restart or update.
+    /// How to stop for an exit.
     pub fn exit_mode(&self) -> crate::engine::StopMode {
         if self.fans_on_exit.eq_ignore_ascii_case("motherboard") {
             crate::engine::StopMode::LeaveFansToBoard
         } else {
-            crate::engine::StopMode::Leave
+            crate::engine::StopMode::LeaveFans
         }
     }
 
