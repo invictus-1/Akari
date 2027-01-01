@@ -9,8 +9,8 @@ use crate::engine::{Engine, StopMode};
 use crate::problem_list::Problem;
 use crate::problems::{self, Detail};
 use crate::sensors::Sensors;
-use crate::words::{again, tr};
-use crate::{board, fan, fill, trouble};
+use crate::words::{again, key, tr};
+use crate::{board, count, fan, fill, trouble};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -73,6 +73,7 @@ struct App {
     halted: bool,
     /// The old app has the lights and fans; ours start when it has gone.
     waiting: bool,
+    token: Token,
     /// Attempts to start the engine since the last resume.
     resume_tries: u32,
     /// Restarts made because a device stopped answering, since the USB devices last changed.
@@ -102,10 +103,16 @@ fn data_dir() -> PathBuf {
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("Akari")
 }
 
-/// Present after Exit from the tray: the watchdog task leaves the service stopped until the next
+/// Present after Exit from the tray: the setup leaves the service stopped until the next
 /// login (the login task starts it with --logon, which clears this).
 fn paused_marker() -> PathBuf {
     data_dir().join("paused")
+}
+
+/// There while fans may be at a speed of ours. Whoever starts next without fan control gives them
+/// back, whatever became of this one.
+fn fans_marker() -> PathBuf {
+    data_dir().join("fans-held")
 }
 
 fn log_path() -> PathBuf {
@@ -209,7 +216,7 @@ impl App {
         if let Some(f) = self.fan_line() {
             tip += &format!("\n{f}");
         } else if self.engine.is_none() {
-            tip += &format!("\n{}", again(&self.status));
+            tip += &format!("\n{}", self.status_line());
         }
         tray_icon(self.hwnd, self.icon, NIM_MODIFY, &tip);
     }
@@ -220,19 +227,24 @@ impl App {
         }
         // Two programs on the same lights only get in each other's way, and with fans it would be
         // worse than that.
-        self.waiting = crate::engine::old_app_runs();
+        let old = crate::engine::old_app_runs();
+        let other = !old && (somebody_else_is_here() || !self.token.take());
+        self.waiting = old || other;
         if self.waiting {
-            self.status = "Not running: RGB Lighting System is still running. Exit it beside the clock first.".into();
+            self.status = if old { "Not running: RGB Lighting System is still running. Exit it beside the clock first." } else { key("Not running: somebody else is using this PC now.") }.into();
             println!("{}", self.status);
             return self.refresh_tip();
         }
         self.told = false;
         let settings = self.live_settings();
         let curves = self.cfg.curves();
-        match Engine::start(settings, None, &self.cfg.left_alone, self.cfg.fans.then_some(&curves), self.cfg.pump_control) {
+        match Engine::start(settings, None, &self.cfg.left_alone, self.cfg.fans.then_some(&curves), self.cfg.pump_control, fans_marker().exists()) {
             Ok(e) => {
+                if e.fan().is_some() {
+                    let _ = std::fs::write(fans_marker(), "");
+                }
                 println!("Started {} device(s): {}", e.devices().len(), e.devices().join("; "));
-                self.status = format!("{} devices", e.devices().len());
+                self.status.clear();
                 self.sensors = Some(Sensors::new());
                 self.engine = Some(e);
             }
@@ -240,6 +252,7 @@ impl App {
                 println!("Engine failed to start: {e}");
                 trouble::note(Problem::NothingStarted, Detail::None);
                 self.status = format!("Not running: {e}"); // key("Not running: {e}")
+                self.token = Token::default();
             }
         }
         self.refresh_tip();
@@ -248,9 +261,18 @@ impl App {
     fn stop_engine(&mut self, mode: StopMode) {
         self.sensors = None;
         if let Some(e) = self.engine.take() {
-            let (cpu, wall) = e.stop(mode);
+            let (cpu, wall, fans_back) = e.stop(mode);
+            if fans_back {
+                let _ = std::fs::remove_file(fans_marker());
+            }
+            self.token = Token::default();
             println!("Stopped engine ({mode:?}); {cpu:.1} s CPU over {wall:.0} s");
         }
+    }
+
+    /// What the devices are doing, in a few words.
+    fn status_line(&self) -> String {
+        self.engine.as_ref().map_or_else(|| again(&self.status), |e| count!("{n} devices", e.devices().len()))
     }
 
     /// Stops and starts every device; lights and fans hold in between.
@@ -289,14 +311,18 @@ impl App {
                 println!("RGB Lighting System was started: leaving lights and fans to it");
                 self.stop_engine(StopMode::Leave);
                 self.start_engine();
-            } else if !old && self.waiting {
-                println!("RGB Lighting System has gone");
+            } else if self.engine.is_some() && somebody_else_is_here() {
+                println!("Somebody else has signed in: leaving lights and fans to them");
+                self.stop_engine(StopMode::LeaveFansToBoard);
+                self.start_engine();
+            } else if self.waiting && !old && !somebody_else_is_here() {
+                println!("Lights and fans are free again");
                 self.start_engine();
             }
         }
         // The temperature service can be there later than the lights: at the PC's start, or when it was
         // only just installed.
-        if !self.halted && self.ticks % 3 == 0 && self.cfg.fans && self.engine.as_ref().is_some_and(|e| e.fan().is_none()) && crate::hardware::connect().is_ok() {
+        if !self.halted && self.ticks % 3 == 0 && self.cfg.fans && self.engine.as_ref().is_some_and(|e| e.fan().is_none()) && fan::can_start() {
             self.auto_restart("The temperature can be read now");
         }
         if !self.halted {
@@ -368,13 +394,15 @@ impl App {
         self.cfg = cfg;
         self.cfg.speak();
         if others {
-            // A device that is left alone from now on gets its own lighting back.
+            // A device that is left alone from now on gets its own lighting back, and its fans go to
+            // the mainboard. The others have them again in a moment.
             let _ = config::save(&self.cfg);
-            self.stop_engine(StopMode::LeaveFans);
+            self.stop_engine(StopMode::LeaveFansToBoard);
             self.start_engine();
         } else if fan_setup_changed {
             let _ = config::save(&self.cfg);
-            self.restart_engine();
+            self.stop_engine(StopMode::HandFans);
+            self.start_engine();
         } else {
             if let Some(f) = self.engine.as_ref().and_then(|e| e.fan()) {
                 f.set_curves(&curves);
@@ -400,7 +428,7 @@ impl App {
                 let w = wide(text);
                 AppendMenuW(menu, flags, id, w.as_ptr());
             };
-            let status = self.fan_line().unwrap_or_else(|| again(&self.status));
+            let status = self.fan_line().unwrap_or_else(|| self.status_line());
             add(m, MF_STRING | MF_DEFAULT, ID_OPEN, tr("Open Akari"));
             add(m, MF_STRING | MF_GRAYED, 0, &status);
             add(m, MF_SEPARATOR, 0, "");
@@ -483,6 +511,7 @@ impl App {
         serde_json::json!({
             "running": self.engine.is_some(),
             "status": self.status,
+            "fans_on": self.engine.as_ref().map(|e| e.fans_on()).unwrap_or_default(),
             "lights_off": self.cfg.lights_off,
             "night_active": self.night && !self.cfg.lights_off,
             "profile": self.cfg.active_profile(),
@@ -584,7 +613,12 @@ impl App {
                 self.apply();
             }
             ID_EDIT => open(&config::path()),
-            ID_RELOAD => self.adopt(config::load()),
+            ID_RELOAD => {
+                // What is in use goes on if the file is no good: a missing comma must not cost everything.
+                if let Some(c) = config::reload() {
+                    self.adopt(c);
+                }
+            }
             ID_RESTART => {
                 self.lost_restarts = 0;
                 self.retry_init = true;
@@ -598,6 +632,50 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// There while this helper drives the devices, and seen by everybody who is signed in. Whoever comes
+/// next waits until the one before has given fans and lights back.
+#[derive(Default)]
+struct Token(Option<std::os::windows::io::OwnedHandle>);
+
+impl Token {
+    fn take(&mut self) -> bool {
+        self.named(r"Global\Akari.Lights")
+    }
+
+    fn named(&mut self, name: &str) -> bool {
+        use std::os::windows::io::FromRawHandle;
+        if self.0.is_none() {
+            let h = unsafe { CreateMutexW(std::ptr::null(), FALSE, wide(name).as_ptr()) };
+            // Somebody else's can't even be opened.
+            let first = !h.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS;
+            let h = (!h.is_null()).then(|| unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(h) });
+            self.0 = h.filter(|_| first);
+        }
+        self.0.is_some()
+    }
+}
+
+/// Whether this person is signed in behind somebody else who uses the PC now. Two people's lights
+/// and fans on the same devices would only fight.
+fn somebody_else_is_here() -> bool {
+    use windows_sys::Win32::System::{RemoteDesktop::*, Threading::GetCurrentProcessId};
+    let mut mine = 0;
+    let (mut all, mut n) = (std::ptr::null_mut::<WTS_SESSION_INFOW>(), 0);
+    unsafe {
+        if ProcessIdToSessionId(GetCurrentProcessId(), &mut mine) == 0 || WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut all, &mut n) == 0 {
+            return false;
+        }
+        let states: Vec<(u32, bool)> = std::slice::from_raw_parts(all, n as usize).iter().map(|s| (s.SessionId, s.State == WTSActive)).collect();
+        WTSFreeMemory(all.cast());
+        behind(mine, &states)
+    }
+}
+
+/// `sessions`: each one's number, and whether somebody looks at it right now.
+fn behind(mine: u32, sessions: &[(u32, bool)]) -> bool {
+    !sessions.contains(&(mine, true)) && sessions.iter().any(|s| s.1)
 }
 
 /// Opens the window, which is this same program; it brings an open one to the front itself.
@@ -751,7 +829,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 pub fn run() {
-    // Login start clears a tray Exit; a watchdog start respects it.
+    // Login start clears a tray Exit; any other start without the person respects it.
     if std::env::args().any(|a| a == "--logon") {
         let _ = std::fs::remove_file(paused_marker());
     } else if paused_marker().exists() {
@@ -812,6 +890,7 @@ pub fn run() {
             retry_init: true,
             auto_restarts: vec![],
             waiting: false,
+            token: Token::default(),
             budget_warned: false,
             told: false,
             ticks: 0,
@@ -843,4 +922,21 @@ pub fn run() {
     }
     problems::finish();
     println!("--- Akari exited");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_person_drives_the_lights() {
+        // Alone, also behind the lock screen or from another PC; then somebody else signs in.
+        assert!(!behind(1, &[(0, false), (1, true)]) && !behind(1, &[(0, false), (1, false)]));
+        assert!(behind(1, &[(0, false), (1, false), (2, true)]) && !behind(2, &[(0, false), (1, false), (2, true)]));
+        let name = format!(r"Local\Akari.Test.{}", std::process::id());
+        let (mut a, mut b) = (Token::default(), Token::default());
+        assert!(a.named(&name) && a.named(&name) && !b.named(&name) && !b.named(&name));
+        drop(a);
+        assert!(b.named(&name));
+    }
 }

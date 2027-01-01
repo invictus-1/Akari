@@ -22,7 +22,8 @@ const AFTER_MODE: Duration = Duration::from_millis(200);
 const AFTER_SPEED: Duration = Duration::from_millis(100);
 /// Fans never go slower than this from here, whatever is asked.
 const SLOWEST: f32 = 20.0;
-/// The same speed is told again now and then, in case the hub has forgotten it.
+/// The same speed is told again now and then, in case the hub has forgotten it. That a port is ours
+/// is only said once: nobody knows whether the hub stores it, and its memory wouldn't last for ever.
 const REMIND: Duration = Duration::from_secs(30);
 
 pub struct SlInfinity {
@@ -93,6 +94,10 @@ impl Light for SlInfinity {
         Ok(())
     }
 
+    fn has_fans(&self) -> bool {
+        true
+    }
+
     /// One message at a time, so the lights never wait for the fans.
     fn fans(&mut self, percent: f32) -> Result<(), String> {
         let now = Instant::now();
@@ -116,13 +121,22 @@ impl Light for SlInfinity {
         Ok(())
     }
 
+    /// Every port gets its chance, whatever the others said.
     fn fans_to_board(&mut self) -> Result<(), String> {
+        let mut all = Ok(());
         for port in 0..PORTS {
-            self.wire.pause(AFTER_MODE);
-            self.send::<65>(&[0x10, 0x62, 0x10 << port | 1 << port])?;
+            let mut one = Ok(());
+            for _ in 0..3 {
+                self.wire.pause(AFTER_MODE);
+                one = self.send::<65>(&[0x10, 0x62, 0x10 << port | 1 << port]);
+                if one.is_ok() {
+                    break;
+                }
+            }
             (self.ours[port], self.speed[port]) = (false, None);
+            all = all.and(one);
         }
-        Ok(())
+        all
     }
 }
 

@@ -8,6 +8,7 @@ struct Told {
     cpu: Option<f32>,
     pump: Vec<Option<f32>>,
     broken: bool,
+    stuck: bool,
 }
 struct Made(Arc<Mutex<Told>>);
 
@@ -26,8 +27,10 @@ impl Machine for Made {
         t.pump.push(Some(percent));
         Ok(())
     }
-    fn pump_release(&mut self) {
-        self.0.lock().unwrap().pump.push(None);
+    fn pump_release(&mut self) -> bool {
+        let mut t = self.0.lock().unwrap();
+        t.pump.push(None);
+        !t.stuck
     }
 }
 
@@ -85,6 +88,33 @@ fn the_mainboard_gets_the_pump_back_when_nobody_cares_any_more() {
     k.watch();
     assert_eq!(last(&t), None);
     assert!(k.answer(&json!({ "ask": "pump", "percent": 60 }))["error"].is_string());
+}
+
+/// Another program can hold the chip just when the pump should go back.
+#[test]
+fn a_hand_back_that_failed_is_tried_again() {
+    let (t, mut k) = made();
+    let n = || t.lock().unwrap().pump.len();
+    k.answer(&json!({ "ask": "pump", "percent": 60 }));
+    t.lock().unwrap().stuck = true;
+    k.answer(&json!({ "ask": "pump" }));
+    let before = n();
+    k.watch();
+    assert_eq!(n(), before, "not every second");
+    k.owed = Some(Instant::now() - OWED);
+    k.watch();
+    assert_eq!(n(), before + 1);
+    t.lock().unwrap().stuck = false;
+    k.owed = Some(Instant::now() - OWED);
+    k.watch();
+    k.watch();
+    assert_eq!((n(), k.owed), (before + 2, None), "and then it is left alone");
+    // At the very end there is no later.
+    k.answer(&json!({ "ask": "pump", "percent": 60 }));
+    t.lock().unwrap().stuck = true;
+    let before = n();
+    k.end();
+    assert_eq!(n(), before + 4);
 }
 
 #[test]

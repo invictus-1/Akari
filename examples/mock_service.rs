@@ -74,7 +74,8 @@ fn main() {
         let night = cfg.night_at(config::local_minute());
         let mut state = json!({
             "running": true,
-            "status": format!("{} devices (stand-in service)", DEVICES.len()),
+            "status": "",
+            "fans_on": [DEVICES[1]],
             "lights_off": cfg.lights_off,
             "night_active": night && !cfg.lights_off,
             "profile": cfg.active_profile(),

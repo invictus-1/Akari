@@ -1,15 +1,12 @@
-//! NVIDIA GPU I2C through nvapi64.dll (no driver needed). Mirrors OpenRGB's i2c_smbus_nvapi:
-//! port 1 (where RGB controllers sit), 8-bit device address = 7-bit address << 1, default speed.
+//! Temperatures, fans and load of NVIDIA graphics cards through nvapi64.dll (no driver needed). Only
+//! reading: nothing here sends anything to a card.
 
-use crate::smbus::{Bus, BusInfo, BusKind};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
 type QueryInterface = unsafe extern "C" fn(u32) -> *mut c_void;
 type Initialize = unsafe extern "C" fn() -> i32;
 type EnumPhysicalGpus = unsafe extern "C" fn(*mut *mut c_void, *mut i32) -> i32;
-type GetPciIdentifiers = unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32, *mut u32, *mut u32) -> i32;
-type I2cXfer = unsafe extern "C" fn(*mut c_void, *mut I2cInfoV3, *mut u32) -> i32;
 type GetThermalSettings = unsafe extern "C" fn(*mut c_void, u32, *mut ThermalSettingsV2) -> i32;
 type GetThermalSensors = unsafe extern "C" fn(*mut c_void, *mut ThermalSensors) -> i32;
 type GetTachReading = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
@@ -87,29 +84,9 @@ struct ThermalSettingsV2 {
     sensor: [ThermalSensor; 3],
 }
 
-/// NV_I2C_INFO_V3.
-#[repr(C)]
-struct I2cInfoV3 {
-    version: u32,
-    display_mask: u32,
-    is_ddc_port: u8,
-    i2c_dev_address: u8,
-    i2c_reg_address: *mut u8,
-    reg_addr_size: u32,
-    data: *mut u8,
-    size: u32,
-    i2c_speed: u32,
-    i2c_speed_khz: u32,
-    port_id: u8,
-    is_port_id_set: u32,
-}
-
 struct Api {
     init: Initialize,
     enum_gpus: EnumPhysicalGpus,
-    pci_ids: GetPciIdentifiers,
-    write: I2cXfer,
-    read: I2cXfer,
     thermal: Option<GetThermalSettings>,
     thermal_sensors: Option<GetThermalSensors>,
     tach: Option<GetTachReading>,
@@ -162,9 +139,6 @@ unsafe fn load() -> Option<Api> {
         Some(Api {
             init,
             enum_gpus: std::mem::transmute(get(0xE5AC921F)?),
-            pci_ids: std::mem::transmute(get(0x2DDFB66E)?),
-            write: std::mem::transmute(get(0x283AC65A)?),
-            read: std::mem::transmute(get(0x4D7B0709)?),
             thermal: get(0xE3640A56).map(|p| std::mem::transmute::<*mut c_void, GetThermalSettings>(p)),
             thermal_sensors: get(0x65FE3AAD).map(|p| std::mem::transmute::<*mut c_void, GetThermalSensors>(p)),
             tach: get(0x5F608315).map(|p| std::mem::transmute::<*mut c_void, GetTachReading>(p)),
@@ -288,129 +262,4 @@ fn thermal_mask(api: &Api, index: usize, h: *mut c_void) -> Option<u32> {
         masks[index] = Some(mask).filter(|m| *m != 0);
     }
     masks[index]
-}
-
-pub struct NvapiBus {
-    handle: usize,
-    info: BusInfo,
-    api: &'static Api,
-}
-
-/// One bus per NVIDIA GPU.
-pub fn buses() -> Vec<NvapiBus> {
-    let Some(api) = api() else { return vec![] };
-    let mut handles = [std::ptr::null_mut::<c_void>(); 64];
-    let mut count = 0i32;
-    if unsafe { (api.enum_gpus)(handles.as_mut_ptr(), &mut count) } != 0 {
-        return vec![];
-    }
-    (0..count.clamp(0, 64) as usize)
-        .filter_map(|i| {
-            let h = handles[i];
-            let (mut dev, mut sub, mut rev, mut ext) = (0u32, 0u32, 0u32, 0u32);
-            if unsafe { (api.pci_ids)(h, &mut dev, &mut sub, &mut rev, &mut ext) } != 0 {
-                return None;
-            }
-            Some(NvapiBus {
-                handle: h as usize,
-                api,
-                info: BusInfo {
-                    name: format!("NVIDIA NvAPI I2C on GPU {i}"),
-                    kind: BusKind::Nvidia,
-                    vendor: (dev & 0xffff) as u16,
-                    device: (dev >> 16) as u16,
-                    sub_vendor: (sub & 0xffff) as u16,
-                    sub_device: (sub >> 16) as u16,
-                    port: 1,
-                },
-            })
-        })
-        .collect()
-}
-
-impl NvapiBus {
-    /// One NVAPI transfer. `reg` = one register byte sent before the data, or none.
-    /// Returns the byte count the driver reports (reads) on success.
-    fn xfer(&self, write: bool, addr: u8, reg: Option<u8>, data: &mut [u8]) -> Result<usize, i32> {
-        let mut reg_byte = reg.unwrap_or(0);
-        let mut info = I2cInfoV3 {
-            version: std::mem::size_of::<I2cInfoV3>() as u32 | (3 << 16),
-            display_mask: 0,
-            is_ddc_port: 0,
-            i2c_dev_address: addr << 1,
-            i2c_reg_address: if reg.is_some() { &mut reg_byte } else { std::ptr::null_mut() },
-            reg_addr_size: reg.is_some() as u32,
-            data: data.as_mut_ptr(),
-            size: data.len() as u32,
-            i2c_speed: 0xFFFF,
-            i2c_speed_khz: 0,
-            port_id: 1,
-            is_port_id_set: 1,
-        };
-        let mut unknown = 0u32;
-        let f = if write { self.api.write } else { self.api.read };
-        match unsafe { f(self.handle as *mut c_void, &mut info, &mut unknown) } {
-            0 => Ok(info.size as usize),
-            e => Err(e.min(-1)),
-        }
-    }
-}
-
-impl Bus for NvapiBus {
-    fn info(&self) -> &BusInfo {
-        &self.info
-    }
-
-    /// NVAPI can't issue a quick command (OpenRGB doesn't either).
-    fn write_quick(&mut self, _addr: u8) -> Result<(), i32> {
-        Err(-1)
-    }
-
-    fn read_byte(&mut self, addr: u8) -> Result<u8, i32> {
-        let mut b = [0u8];
-        self.xfer(false, addr, None, &mut b)?;
-        Ok(b[0])
-    }
-
-    fn read_byte_data(&mut self, addr: u8, reg: u8) -> Result<u8, i32> {
-        let mut b = [0u8];
-        self.xfer(false, addr, Some(reg), &mut b)?;
-        Ok(b[0])
-    }
-
-    fn write_byte_data(&mut self, addr: u8, reg: u8, val: u8) -> Result<(), i32> {
-        self.xfer(true, addr, Some(reg), &mut [val]).map(drop)
-    }
-
-    fn read_word_data(&mut self, addr: u8, reg: u8) -> Result<u16, i32> {
-        let mut b = [0u8; 2];
-        self.xfer(false, addr, Some(reg), &mut b)?;
-        Ok(u16::from_le_bytes(b))
-    }
-
-    fn write_word_data(&mut self, addr: u8, reg: u8, val: u16) -> Result<(), i32> {
-        self.xfer(true, addr, Some(reg), &mut val.to_le_bytes()).map(drop)
-    }
-
-    fn write_i2c_block(&mut self, addr: u8, reg: u8, data: &[u8]) -> Result<(), i32> {
-        self.xfer(true, addr, Some(reg), &mut data.to_vec()).map(drop)
-    }
-
-    fn read_i2c_block(&mut self, addr: u8, reg: u8, len: usize) -> Result<Vec<u8>, i32> {
-        let mut b = vec![0u8; len];
-        let n = self.xfer(false, addr, Some(reg), &mut b)?;
-        b.truncate(n.min(len));
-        Ok(b)
-    }
-
-    fn i2c_write(&mut self, addr: u8, data: &[u8]) -> Result<(), i32> {
-        self.xfer(true, addr, None, &mut data.to_vec()).map(drop)
-    }
-
-    fn i2c_read(&mut self, addr: u8, len: usize) -> Result<Vec<u8>, i32> {
-        let mut b = vec![0u8; len];
-        let n = self.xfer(false, addr, None, &mut b)?;
-        b.truncate(n.min(len));
-        Ok(b)
-    }
 }

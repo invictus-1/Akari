@@ -37,11 +37,17 @@ impl Light for Made {
         let _ = self.tell.send(Told::Picture(colors.to_vec()));
         Ok(())
     }
+    fn has_fans(&self) -> bool {
+        self.zones[0].name == "Hub"
+    }
     fn fans(&mut self, percent: f32) -> Result<(), String> {
         let _ = self.tell.send(Told::Speed(percent));
         Ok(())
     }
     fn fans_to_board(&mut self) -> Result<(), String> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("unplugged".into());
+        }
         let _ = self.tell.send(Told::ToBoard);
         Ok(())
     }
@@ -55,7 +61,7 @@ fn made(name: &str) -> (Job, mpsc::Receiver<Told>, Arc<AtomicBool>) {
     let (tell, told) = mpsc::channel();
     let broken = Arc::new(AtomicBool::new(false));
     let b = broken.clone();
-    let part = if name == "Forgets" { name } else { "Strip" }.to_string();
+    let part = if name == "Forgets" || name == "Hub" { name } else { "Strip" }.to_string();
     let open = move || Ok(Box::new(Made { zones: vec![Zone { name: part, count: 4, most: 10, group: 1 }], tell, broken: b }) as Box<dyn Light>);
     (Job { name: name.into(), open: Box::new(open) }, told, broken)
 }
@@ -120,20 +126,61 @@ fn an_unplugged_device_is_noticed_and_comes_back_and_hurts_nobody() {
     next(&told_a, &[]);
     // The broken one may get its turn later than the others.
     let end = Instant::now() + Duration::from_secs(5);
-    while !e.init_failed() && Instant::now() < end {
+    while !(e.init_failed() && e.lost_device()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(e.init_failed() && !e.lost_device());
-    assert_eq!(e.troubles(), [("Broken".to_string(), "no answer".to_string())].into());
+    // One that stopped over a fault of ours counts as gone, so that it gets a fresh start.
+    assert!(e.init_failed() && e.lost_device());
+    let wrong = [("Broken".to_string(), "no answer".to_string()), ("Worse".to_string(), STOPPED.to_string())].into();
+    assert_eq!(e.troubles(), wrong);
     broken.store(true, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(400));
     (told_a.try_iter().count(), told_b.try_iter().count());
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!(told_a.try_iter().count(), 0);
+    assert_eq!(e.troubles().get("Strip").map(String::as_str), Some(STOPPED), "the Devices page says so");
     assert!(told_b.try_iter().count() > 2, "the other one goes on");
     broken.store(false, Ordering::SeqCst);
     next(&told_a, &[]);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(e.troubles(), wrong, "and takes it back");
     e.stop(StopMode::Leave);
+}
+
+#[test]
+fn fans_never_stay_at_a_speed_nobody_looks_after() {
+    let back = |told: &mpsc::Receiver<Told>| told.try_iter().filter(|t| *t == Told::ToBoard).count();
+    let look = || settings(serde_json::json!({ "effect": "static" }));
+    // Whatever ends fan control gives them back; a restart keeps them, and whoever comes next knows.
+    for (mode, want) in [(StopMode::HandFans, true), (StopMode::LeaveFansToBoard, true), (StopMode::Sleep, true), (StopMode::PowerOff, true), (StopMode::Leave, false), (StopMode::LeaveFans, false)] {
+        for fails in [false, true] {
+            let (a, told, broken) = made("Hub");
+            let e = Engine::run(look(), vec![a], Some(FanShared::made(40.0)), true).unwrap();
+            next(&told, &[]);
+            assert_eq!(e.fans_on(), ["Hub"]);
+            broken.store(fails, Ordering::SeqCst);
+            assert_eq!(e.stop(mode).2, want && !fails, "{mode:?}");
+            let all: Vec<Told> = told.try_iter().collect();
+            assert_eq!(all.iter().filter(|t| **t == Told::ToBoard).count(), (want && !fails) as usize, "{mode:?}");
+            assert!(!want || fails || !matches!(all.last(), Some(Told::Speed(_))), "no speed after that");
+        }
+    }
+    // No fan control this time. If fans were ours, they go back at once, otherwise they are none of our business.
+    for (ours, fails) in [(true, false), (true, true), (false, false)] {
+        let (a, told, broken) = made("Hub");
+        broken.store(fails, Ordering::SeqCst);
+        let e = Engine::run(look(), vec![a], None, ours).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(back(&told), (ours && !fails) as usize);
+        assert_eq!(e.stop(StopMode::Leave).2, ours && !fails);
+    }
+    // A device without fans is never asked.
+    let (a, told, _) = made("Strip");
+    let e = Engine::run(look(), vec![a], None, true).unwrap();
+    next(&told, &[]);
+    assert!(e.fans_on().is_empty());
+    e.stop(StopMode::LeaveFansToBoard);
+    assert_eq!(back(&told), 0);
 }
 
 #[test]

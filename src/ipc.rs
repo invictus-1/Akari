@@ -1,4 +1,4 @@
-//! The service's control channel: line-delimited JSON over `\\.\pipe\Akari`.
+//! The helper's control channel: line-delimited JSON over `\\.\pipe\Akari.<session>`.
 //! Requests and replies are JSON objects, one per line. Only the logged-in user (plus SYSTEM and
 //! Administrators) may connect: the channel can change fan curves.
 //!
@@ -9,12 +9,14 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::io::FromRawHandle;
 
-pub const PIPE_NAME: &str = r"\\.\pipe\Akari";
-
-/// The pipe both ends use. AKARI_PIPE names another one, so the app can be tried against the
+/// The pipe both ends use. Everybody signed in to the PC has a helper of their own, and so a name. AKARI_PIPE names another one, so the app can be tried against the
 /// stand-in service (examples/mock_service.rs) while the real one keeps running.
 fn pipe_name() -> String {
-    std::env::var("AKARI_PIPE").ok().filter(|n| n.starts_with(r"\\.\pipe\")).unwrap_or_else(|| PIPE_NAME.to_string())
+    std::env::var("AKARI_PIPE").ok().filter(|n| n.starts_with(r"\\.\pipe\")).unwrap_or_else(|| {
+        let mut session = 0;
+        unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(windows_sys::Win32::System::Threading::GetCurrentProcessId(), &mut session) };
+        format!(r"\\.\pipe\Akari.{session}")
+    })
 }
 
 /// A connected client: send a request, get the reply.

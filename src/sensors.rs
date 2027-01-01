@@ -1,5 +1,5 @@
 //! Hardware sensors: CPU (Tctl, per-CCD), NVIDIA GPU (core, hot spot, memory junction, fan,
-//! load), DDR5 DIMMs (each stick's SPD hub), NVMe/SATA drives and the fans Akari drives.
+//! load), NVMe/SATA drives and the fans Akari drives.
 //! Everything is a plain read; nothing here writes to hardware.
 
 use crate::words::key;

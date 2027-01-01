@@ -4,7 +4,6 @@
 use crate::effects::{Effect, Kind, parse_hex, to_hex};
 use crate::engine::Settings;
 use crate::problem_list::Problem;
-use crate::problems::Detail;
 use crate::words;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -81,7 +80,7 @@ pub struct Config {
     pub fan_curve_gpu: Vec<[f32; 2]>,
     /// When the service is exited from the tray: "motherboard" (default) hands fans back to the
     /// hub's PWM header as a safeguard; "hold" keeps their current speed. Updates, restarts and
-    /// crashes always hold (the service is back within seconds, or the watchdog restarts it).
+    /// crashes always hold; whoever starts next looks after them or gives them back.
     pub fans_on_exit: String,
     /// Akari drives the AIO_PUMP header with `pump_curve`
     /// (never below 30 %, 100 % at 85 °C; back to the BIOS on exit, sleep and shutdown).
@@ -339,40 +338,66 @@ pub fn speak() {
     words::choose(v["language"].as_str().and_then(words::Lang::from_tag));
 }
 
-/// The saved config, or defaults (written out so there's a file to edit). A field of the wrong
-/// type costs only that field; a file that isn't JSON at all is kept as config.bad.json.
+/// The saved config, or defaults (written out so there's a file to edit). What can't be used is
+/// kept as config.bad.json, because the next change writes the file anew.
 pub fn load() -> Config {
-    let text = match std::fs::read_to_string(path()) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+    match read(&path()) {
+        Ok(Some(c)) => c,
+        Ok(None) => {
             let c = Config::default();
             let _ = save(&c);
-            return c;
-        }
-        Err(e) => {
-            eprintln!("config.json could not be read ({e}); using defaults for now");
-            crate::trouble::note(Problem::SettingsRead, &e);
-            return Config::default();
-        }
-    };
-    // Notepad and PowerShell 5.1 like to put a byte-order mark first.
-    match serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) {
-        Ok(v) if v.is_object() => {
-            let (c, bad) = Config::merged(&Config::default(), &v);
-            if !bad.is_empty() {
-                eprintln!("config.json: ignoring {} (wrong type); the default is used", bad.join(", "));
-            }
             c
         }
-        other => {
-            let why = other.err().map_or("not a JSON object".to_string(), |e| e.to_string());
-            let kept = dir().join("config.bad.json");
-            let _ = std::fs::copy(path(), &kept);
-            eprintln!("config.json is invalid ({why}); using defaults. The file was copied to {}", kept.display());
-            crate::trouble::note(Problem::SettingsRead, Detail::None);
+        Err(e) => {
+            eprintln!("config.json can't be used ({e}); using defaults");
+            crate::trouble::note(Problem::SettingsRead, &e);
             Config::default()
         }
     }
+}
+
+/// What the person changed in the file by hand. `None`: nothing to take over.
+pub fn reload() -> Option<Config> {
+    read(&path()).unwrap_or_else(|e| {
+        eprintln!("config.json can't be used ({e}); going on with the settings in use");
+        crate::trouble::note(Problem::SettingsReload, &e);
+        None
+    })
+}
+
+/// The file's settings; `None` if there is no file. A field of the wrong type costs only that
+/// field. Whenever something is lost, a copy of the file stays beside it as config.bad.json.
+fn read(path: &std::path::Path) -> std::io::Result<Option<Config>> {
+    let keep = || {
+        let kept = path.with_extension("bad.json");
+        let done = std::fs::copy(path, &kept);
+        eprintln!("config.json: {} {}", if done.is_ok() { "a copy is in" } else { "no copy could be made in" }, kept.display());
+    };
+    let mut tries = 0;
+    let text = loop {
+        match std::fs::read_to_string(path) {
+            Ok(t) => break t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            // Not text, or something that lasts. Another program may also only have it open for a moment.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData || tries == 10 => {
+                keep();
+                return Err(e);
+            }
+            Err(_) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    };
+    // Notepad and PowerShell 5.1 like to put a byte-order mark first.
+    let v = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).map_err(std::io::Error::from).and_then(|v| if v.is_object() { Ok(v) } else { Err(std::io::ErrorKind::InvalidData.into()) });
+    let v = v.inspect_err(|_| keep())?;
+    let (c, bad) = Config::merged(&Config::default(), &v);
+    if !bad.is_empty() {
+        eprintln!("config.json: ignoring {} (wrong type); the default is used", bad.join(", "));
+        keep();
+    }
+    Ok(Some(c))
 }
 
 pub fn save(c: &Config) -> std::io::Result<()> {
@@ -405,6 +430,26 @@ mod tests {
         let (c, bad) = Config::merged(&Config::default(), &json!({ "effect": "aurora", "speed": "fast", "brightness": 40, "unknown": 1 }));
         assert_eq!(bad, ["speed"]);
         assert_eq!((c.effect.as_str(), c.speed, c.brightness), ("aurora", 1.0, 40.0));
+    }
+
+    #[test]
+    fn a_damaged_file_costs_nothing_without_a_copy() {
+        let dir = std::env::temp_dir().join(format!("akari-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, kept) = (dir.join("config.json"), dir.join("config.bad.json"));
+        assert!(read(&file).unwrap().is_none() && !kept.exists());
+        std::fs::write(&file, "\u{feff}{ \"effect\": \"aurora\" }").unwrap();
+        assert_eq!(read(&file).unwrap().unwrap().effect, "aurora");
+        assert!(!kept.exists());
+        // A missing comma, not text at all, something else, and one field that isn't what it should be.
+        for (what, usable) in [(&b"{ \"speed\": 2 \"effect\": \"aurora\" }"[..], false), (b"{ \"effect\": \"\xff\" }", false), (b"[1]", false), (b"", false), (b"{ \"effect\": \"aurora\", \"profiles\": [1] }", true)] {
+            std::fs::write(&file, what).unwrap();
+            let got = read(&file);
+            assert_eq!(got.is_ok(), usable);
+            assert!(got.is_err() || got.unwrap().unwrap().effect == "aurora");
+            assert_eq!((std::fs::read(&kept).unwrap(), std::fs::read(&file).unwrap()), (what.to_vec(), what.to_vec()));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 # 灯り Akari
 
-**Akari sets the lights of your PC on 64-bit Windows 10 and 11: mainboard, fans, keyboard, mouse, headset and more, from nearly all makers, in one small program.** No account, no advertising, nothing else to install for the lights. It can also steer the fans on a Lian Li hub by temperature.
+**Akari sets the lights of your PC on 64-bit Windows 10 and 11: mainboard, fans, keyboard, mouse, headset and more, from nearly all makers, in one small program.** No account, no advertising, nothing else to install for the lights. It can also steer the fans on a Lian Li SL Infinity hub by temperature.
 
 *Akari* (灯り) means *a light*, the kind that glows in a window at night. It is part of the free 生活 (Seikatsu) Suite.
 
@@ -23,7 +23,7 @@ Fireflies, dawn, moonlight, maple leaves, the deep sea, fireworks, cherry petals
 
 ## Which devices?
 
-Akari knows **about 1,000 devices by name** and finds them by itself, also when you plug one in later. Among them are many of:
+Akari knows **about 900 devices by name** and finds them by itself, also when you plug one in later. Among them are many of:
 
 | | |
 |---|---|
@@ -43,7 +43,7 @@ Akari knows **about 1,000 devices by name** and finds them by itself, also when 
 
 ![Fan curves](docs/fans.png)
 
-Fan control is **off until you switch it on**. Then the fans on a Lian Li hub follow two curves, one for the processor and one for the graphics card, whichever asks for more. They never go below 20 %, and they run at full speed when it gets hot or a temperature can't be read. When you close Akari, the mainboard has them back. On an ASUS ROG STRIX X670E-E, Akari can also steer the AIO_PUMP header.
+Fan control is **off until you switch it on**. Then the fans on a Lian Li SL Infinity hub follow two curves, one for the processor and one for the graphics card, whichever asks for more. They never go below 20 %, and they run at full speed when it gets hot or a temperature can't be read. When you switch fan control off, close Akari, or the PC goes to sleep, the mainboard has them back. Other hubs only get their lights from Akari. On an ASUS ROG STRIX X670E-E, Akari can also steer the AIO_PUMP header.
 
 The temperature of the processor needs the free driver [PawnIO](https://pawnio.eu), which you install yourself, and Akari's small service, a switch in the setup. **So far that works with AMD Ryzen processors only.** With another processor the fans stay with the mainboard, and everything else works. More readings come from the ASUS ROG STRIX X670E mainboards, from NVIDIA graphics cards and from drives. On other mainboards and on laptops, Akari leaves the sensor chips alone. It never touches the memory.
 
@@ -86,6 +86,6 @@ runs the tests. They use made-up devices and never touch a real one.
 
 Akari is free software under the [GNU General Public License, version 3](LICENSE), with [additional terms](ADDITIONAL-TERMS.md): you may use, study, change and share it, but not pass it off as your own. It comes without any warranty.
 
-How most devices are spoken to was found out by the people of [OpenRGB](https://openrgb.org). Without their work Akari would know a handful. [All the parts of others](THIRD_PARTY.md) keep their own licences.
+How most devices are spoken to was found out by the people of [OpenRGB](https://openrgb.org). Without their work Akari would know a handful. [All the parts of others](THIRD_PARTY.md) keep their own licences, and Settings has a button that shows them all.
 
 Found a way it could harm a device, or do something it shouldn't? Please read [Security](SECURITY.md).

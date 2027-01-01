@@ -23,8 +23,8 @@ pub trait Machine: Send {
     fn readings(&mut self) -> Vec<Reading>;
     /// The pump header at this speed.
     fn pump(&mut self, percent: f32) -> Result<(), String>;
-    /// The pump header back to the mainboard.
-    fn pump_release(&mut self);
+    /// The pump header back to the mainboard. False: it is still at a speed of ours.
+    fn pump_release(&mut self) -> bool;
 }
 
 /// Whoever can answer: the service, or this program itself when an administrator started it.
@@ -102,17 +102,17 @@ impl Machine for Direct {
         self.duty.map(|_| ()).ok_or_else(|| "the mainboard didn't take the speed".into())
     }
 
-    fn pump_release(&mut self) {
+    fn pump_release(&mut self) -> bool {
         self.duty = None;
-        match self.pump.take() {
-            Some(p) => {
-                p.restore();
-            }
+        let done = match &self.pump {
+            Some(p) => p.restore(),
             // Left over from a run that ended badly.
-            None => {
-                board::release_header_if_held(board::AIO_PUMP_CHANNEL);
-            }
+            None => board::release_header_if_held(board::AIO_PUMP_CHANNEL),
+        };
+        if done {
+            self.pump = None;
         }
+        done
     }
 }
 
@@ -124,12 +124,22 @@ pub struct Keeper<M> {
     /// What the pump was last told, and when.
     told: Option<(f32, Instant)>,
     blind: u32,
+    /// The mainboard didn't take the pump back; when that was tried last.
+    owed: Option<Instant>,
 }
 
+/// Another program can sit on the chip for a moment, so a hand-back that failed is tried again.
+const OWED: Duration = Duration::from_secs(5);
+
 impl<M: Machine> Keeper<M> {
-    pub fn new(mut machine: M) -> Self {
-        machine.pump_release();
-        Self { machine, told: None, blind: 0 }
+    pub fn new(machine: M) -> Self {
+        let mut me = Self { machine, told: None, blind: 0, owed: None };
+        me.hand_back();
+        me
+    }
+
+    fn hand_back(&mut self) {
+        self.owed = (!self.machine.pump_release()).then(Instant::now);
     }
 
     pub fn answer(&mut self, req: &Value) -> Value {
@@ -141,7 +151,7 @@ impl<M: Machine> Keeper<M> {
                     let p = (p as f32).clamp(fan::PUMP_MIN_PCT, 100.0);
                     match self.machine.pump(self.safe(p)) {
                         Ok(()) => {
-                            self.told = Some((p, Instant::now()));
+                            (self.told, self.owed) = (Some((p, Instant::now())), None);
                             json!({ "ok": true })
                         }
                         Err(e) => json!({ "error": e }),
@@ -163,6 +173,9 @@ impl<M: Machine> Keeper<M> {
 
     /// Once a second.
     pub fn watch(&mut self) {
+        if self.owed.is_some_and(|t| t.elapsed() >= OWED) {
+            self.hand_back();
+        }
         let Some((percent, at)) = self.told else { return };
         if at.elapsed() >= FORGOTTEN {
             return self.release();
@@ -177,9 +190,21 @@ impl<M: Machine> Keeper<M> {
 
     pub fn release(&mut self) {
         if self.told.take().is_some() {
-            self.machine.pump_release();
+            self.hand_back();
         }
         self.blind = 0;
+    }
+
+    /// For good: a few tries, because nobody comes after this.
+    pub fn end(&mut self) {
+        self.release();
+        for _ in 0..3 {
+            if self.owed.is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            self.hand_back();
+        }
     }
 }
 
@@ -242,8 +267,8 @@ impl Machine for Remote {
     fn pump(&mut self, percent: f32) -> Result<(), String> {
         self.ask(json!({ "ask": "pump", "percent": percent })).map(|_| ())
     }
-    fn pump_release(&mut self) {
-        let _ = self.ask(json!({ "ask": "pump" }));
+    fn pump_release(&mut self) -> bool {
+        self.ask(json!({ "ask": "pump" })).is_ok()
     }
 }
 

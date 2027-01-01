@@ -335,13 +335,18 @@ fn remove(step: impl Fn(usize)) -> u32 {
         return STILL_OPEN;
     }
     step(1);
-    let served = service::remove();
+    // Before anything is gone: what is left must be able to try again.
+    if !service::remove() {
+        return LEFT;
+    }
     step(2);
     for l in links().into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
-    let aside = PathBuf::from(std::env::var("windir").unwrap_or_else(|_| r"C:\Windows".into())).join("Temp");
-    if !vacate(&exe, &aside) || !served {
+    // From Windows itself: whoever starts this could have changed the environment.
+    let mut b = [0u16; 260];
+    unsafe { windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(b.as_mut_ptr(), 260) };
+    if !vacate(&exe, &PathBuf::from(text(&b)).join("Temp")) {
         return LEFT;
     }
     let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey(ENTRY);

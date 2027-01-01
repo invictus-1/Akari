@@ -5,6 +5,8 @@ Push-Location $root
 try {
     # Keeps the name of whoever built it out of the exe, and builds in the C runtime a fresh Windows doesn't have.
     $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$root=.", '-Ctarget-feature=+crt-static' -join [char]0x1f
+    python tools/notices.py --check
+    if ($LASTEXITCODE) { throw 'The licence texts are out of date.' }
     cargo build --release --offline --bin akari
     if ($LASTEXITCODE) { throw 'Akari did not build.' }
     $out = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }

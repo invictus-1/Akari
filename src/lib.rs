@@ -19,7 +19,6 @@ pub mod problems;
 pub mod sensors;
 pub mod service;
 pub mod setup;
-pub mod smbus;
 pub mod trouble;
 pub mod update;
 pub mod words;

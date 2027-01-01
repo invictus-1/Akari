@@ -7,6 +7,7 @@
 use crate::effects::{Clock, Effect, Kind};
 use crate::fan::{self, FanShared};
 use crate::lights::{self, Color, Light, Zone, known};
+use crate::words::key;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -15,7 +16,7 @@ use std::thread::{JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 /// A device that refuses this many pictures in a row counts as unplugged.
-const LOST_AFTER: u32 = 30;
+const LOST_AFTER: u32 = if cfg!(test) { 3 } else { 30 };
 /// How long between two tries while a device refuses.
 const TRY_AGAIN: Duration = Duration::from_millis(100);
 
@@ -80,7 +81,16 @@ struct Shared {
     init_failed: AtomicBool,
     /// Why, by the device's name.
     troubles: Mutex<BTreeMap<String, String>>,
+    /// The devices that have fans on them.
+    fans_on: Mutex<Vec<String>>,
+    /// An earlier run may have left fans at a speed of ours: without fan control now, they go back first.
+    give_back: bool,
+    /// Some device's fans couldn't be handed back.
+    fans_kept: AtomicBool,
 }
+
+/// What `troubles` says about a device that went silent later on.
+pub const STOPPED: &str = key("It stopped answering. Plug it in again, or choose Restart devices beside the clock.");
 
 fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -130,6 +140,16 @@ pub enum StopMode {
     PowerOff = 3,
     /// Like LeaveFansToBoard, but fans hold their speed.
     LeaveFans = 4,
+    /// Fan control is switched on, off or over: lights keep their color, fans go back to the mainboard.
+    HandFans = 5,
+}
+
+impl StopMode {
+    /// Whether fans follow the mainboard after this. Nobody looks after them while the PC sleeps or
+    /// after Windows has signed the person out, so then they do as well.
+    fn hands_fans_back(self) -> bool {
+        !matches!(self, StopMode::Leave | StopMode::LeaveFans)
+    }
 }
 
 /// A device that is there, and how to start it.
@@ -186,8 +206,9 @@ fn real(found: &known::Found) -> Job {
 impl Engine {
     /// Finds the devices and starts a worker for each, and fan control when `fans` is given and the
     /// processor's temperature can be read. `filter` keeps only devices whose name contains it;
-    /// those in `leave` are never opened.
-    pub fn start(settings: Settings, filter: Option<&str>, leave: &[String], fans: Option<&fan::Curves>, pump_control: bool) -> Result<Self> {
+    /// those in `leave` are never opened. `give_back`: fans may still be at a speed of ours, so hand
+    /// them to the mainboard if fan control doesn't start.
+    pub fn start(settings: Settings, filter: Option<&str>, leave: &[String], fans: Option<&fan::Curves>, pump_control: bool, give_back: bool) -> Result<Self> {
         if old_app_runs() {
             anyhow::bail!("RGB Lighting System is still running. Exit it beside the clock first.");
         }
@@ -196,13 +217,17 @@ impl Engine {
         let jobs = mine.into_iter().map(real).collect();
         let fan_stop = Arc::new(AtomicBool::new(false));
         let fan = fans.and_then(|c| fan::start(fan_stop.clone(), c, pump_control));
-        let mut me = Self::with(settings, jobs, fan)?;
+        let mut me = Self::run(settings, jobs, fan, give_back)?;
         (me.fan_stop, me.present, me.unknown, me.left) = (fan_stop, present, unknown, left);
         Ok(me)
     }
 
     /// The same with these devices, whatever they are.
     pub fn with(settings: Settings, jobs: Vec<Job>, fan: Option<Arc<FanShared>>) -> Result<Self> {
+        Self::run(settings, jobs, fan, false)
+    }
+
+    fn run(settings: Settings, jobs: Vec<Job>, fan: Option<Arc<FanShared>>, give_back: bool) -> Result<Self> {
         let shared = Arc::new(Shared {
             clock: Mutex::new(Clock::new(settings.effect.speed)),
             settings: Mutex::new(settings),
@@ -218,6 +243,9 @@ impl Engine {
             lost: AtomicBool::new(false),
             init_failed: AtomicBool::new(false),
             troubles: Mutex::default(),
+            fans_on: Mutex::default(),
+            give_back,
+            fans_kept: AtomicBool::new(false),
         });
         shared.refresh_fine_timer();
         let (started, cpu_start) = (Instant::now(), process_cpu_seconds());
@@ -231,6 +259,9 @@ impl Engine {
                 // One broken driver must not take the others, or the fans, with it.
                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker(job, &s, &n, f.as_deref()))).is_err() {
                     eprintln!("[{name}] stopped by a fault of ours");
+                    // Nobody looks after it or its fans now, so it needs a fresh start.
+                    held(&s.troubles).insert(name, STOPPED.into());
+                    s.lost.store(true, Ordering::SeqCst);
                 }
                 s.live.fetch_sub(1, Ordering::SeqCst);
                 s.refresh_fine_timer();
@@ -254,6 +285,11 @@ impl Engine {
     /// The devices that couldn't be started, and why.
     pub fn troubles(&self) -> BTreeMap<String, String> {
         held(&self.shared.troubles).clone()
+    }
+
+    /// The devices that have fans we can steer.
+    pub fn fans_on(&self) -> Vec<String> {
+        held(&self.shared.fans_on).clone()
     }
 
     /// The devices whose driver nobody has tried on a real one yet.
@@ -314,8 +350,8 @@ impl Engine {
     }
 
     /// Stops every worker, then fan control. What the devices are left showing depends on `mode`.
-    /// Returns (CPU seconds, wall seconds) used since start.
-    pub fn stop(self, mode: StopMode) -> (f64, f64) {
+    /// Returns (CPU seconds, wall seconds) used since start, and whether every fan is the mainboard's now.
+    pub fn stop(self, mode: StopMode) -> (f64, f64, bool) {
         self.shared.stop_mode.store(mode as u8, Ordering::SeqCst);
         self.shared.stop.store(true, Ordering::SeqCst);
         self.shared.wake_all();
@@ -325,10 +361,12 @@ impl Engine {
         self.fan_stop.store(true, Ordering::SeqCst);
         // Restarts and updates keep the pump at its speed; exit, sleep and shutdown give it back.
         if let Some(f) = &self.fan {
-            f.finish(!matches!(mode, StopMode::Leave | StopMode::LeaveFans));
+            f.finish(mode.hands_fans_back());
         }
         self.shared.refresh_fine_timer();
-        (process_cpu_seconds() - self.cpu_start, self.started.elapsed().as_secs_f64())
+        let asked = if self.fan.is_some() { mode.hands_fans_back() } else { self.shared.give_back };
+        let failed = self.shared.fans_kept.load(Ordering::SeqCst) || self.shared.init_failed.load(Ordering::SeqCst);
+        (process_cpu_seconds() - self.cpu_start, self.started.elapsed().as_secs_f64(), asked && !failed)
     }
 }
 
@@ -368,6 +406,19 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
     };
     println!("[{name}] ready in {:?}", t.elapsed());
     drop(started);
+    let hand_back = |light: &mut Box<dyn Light>| {
+        if let Err(e) = light.fans_to_board() {
+            eprintln!("[{name}] fans not handed back: {e}");
+            shared.fans_kept.store(true, Ordering::SeqCst);
+        }
+    };
+    if light.has_fans() {
+        held(&shared.fans_on).push(name.clone());
+        if fan.is_none() && shared.give_back {
+            println!("[{name}] no fan control: its fans follow the mainboard");
+            hand_back(&mut light);
+        }
+    }
 
     let (mut effect, mut spots) = (held(&shared.settings).effect.clone(), light.spots());
     let again = light.again();
@@ -430,6 +481,7 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
             Ok(()) => {
                 if refused > 0 {
                     println!("[{name}] answers again after {refused} tries");
+                    held(&shared.troubles).remove(&name);
                 }
                 (shown, shown_at, refused) = (Some(picture), Instant::now(), 0);
             }
@@ -439,6 +491,7 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
                     eprintln!("[{name}] didn't take the picture: {e}");
                 }
                 if refused == LOST_AFTER {
+                    held(&shared.troubles).insert(name.clone(), STOPPED.into());
                     shared.lost.store(true, Ordering::SeqCst);
                 }
                 (shown, next) = (None, Instant::now() + TRY_AGAIN * refused.min(50));
@@ -446,14 +499,15 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
         }
     }
     let mode = shared.stop_mode.load(Ordering::SeqCst);
+    // First of all: Windows may not wait for the rest.
+    if fan.is_some() && light.has_fans() && mode != StopMode::Leave as u8 && mode != StopMode::LeaveFans as u8 {
+        hand_back(&mut light);
+    }
     if mode == StopMode::Sleep as u8 || mode == StopMode::PowerOff as u8 {
         let _ = light.show(&vec![[0; 3]; spots.len()]);
     }
     if (mode == StopMode::LeaveFansToBoard as u8 || mode == StopMode::LeaveFans as u8) && let Err(e) = light.release() {
         eprintln!("[{name}] its own lighting didn't come back: {e}");
-    }
-    if fan.is_some() && mode == StopMode::LeaveFansToBoard as u8 && let Err(e) = light.fans_to_board() {
-        eprintln!("[{name}] fans not handed back: {e}");
     }
 }
 

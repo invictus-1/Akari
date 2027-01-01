@@ -157,6 +157,21 @@ impl FanShared {
         }
     }
 
+    /// Fan control at this speed, without a processor.
+    #[cfg(test)]
+    pub fn made(percent: f32) -> Arc<Self> {
+        let s = Self {
+            level_bits: AtomicU32::new(0),
+            rpms: Mutex::default(),
+            status: Mutex::default(),
+            curves: Mutex::new(Curves::default()),
+            restore_bios: AtomicBool::new(false),
+            thread: Mutex::new(None),
+        };
+        s.set_level(percent);
+        Arc::new(s)
+    }
+
     pub fn report_rpm(&self, fan: String, rpm: u32) {
         self.rpms.lock().unwrap_or_else(|e| e.into_inner()).insert(fan, rpm);
     }
@@ -185,6 +200,11 @@ fn smooth(prev: f32, now: f32, dt: f32) -> f32 {
 pub fn read_temps() -> (Result<f32, String>, Vec<f32>) {
     let cpu = crate::hardware::connect().and_then(|mut m| m.cpu().ok_or_else(|| "read failed".to_string()));
     (cpu, crate::gpu::gpu_temps())
+}
+
+/// Whether `start` would find a temperature now.
+pub fn can_start() -> bool {
+    crate::hardware::connect().ok().and_then(|mut m| m.cpu()).is_some_and(|t| CPU_PLAUSIBLE.contains(&t))
 }
 
 /// Starts fan control. `None` (and fans left alone) without a CPU temperature: driving fans

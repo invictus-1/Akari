@@ -5,7 +5,7 @@ pub const APP: &str = "Akari";
 /// The drivers in `lights` are left out on purpose: their names tell what somebody owns. They show as "other-code 0".
 pub const FILES: &[&str] = &[
     "board.rs", "config.rs", "effects.rs", "engine.rs", "engine_test.rs", "fan.rs", "gpu.rs", "hardware.rs", "hardware_test.rs", "helper.rs", "icon.rs", "ipc.rs", "lib.rs", "pawnio.rs", "problem_list.rs",
-    "problems.rs", "problems_test.rs", "repaint.rs", "sensors.rs", "service.rs", "setup.rs", "setup_window.rs", "smbus.rs", "trouble.rs", "update.rs", "update_tests.rs", "updates.rs", "words.rs", "words_list.rs",
+    "problems.rs", "problems_test.rs", "repaint.rs", "sensors.rs", "service.rs", "setup.rs", "setup_window.rs", "trouble.rs", "update.rs", "update_tests.rs", "updates.rs", "words.rs", "words_list.rs",
 ];
 #[cfg(test)]
 pub const SOURCES: &[&str] = &["src"];
@@ -22,6 +22,7 @@ crate::problems! {
     FansStopped = 21, "Fan control", "It stopped because of a fault of ours. The fans ran at full speed.", "Choose Restart devices beside the clock, and copy the report for whoever helps you with Akari.";
     SettingsSave = 30, "Your settings", "They couldn't be saved.", "Is there room on the drive with Windows? An antivirus may also have stopped it.";
     SettingsRead = 31, "Your settings", "They couldn't be read, so Akari used its own.", "Akari kept a copy of the damaged file beside it. Set up your look again.";
+    SettingsReload = 33, "Your settings", "The changed file couldn't be read, so Akari went on with the settings it had.", "A comma or a bracket may be missing. Akari kept a copy of the file beside it.";
     Autostart = 32, "Starting with Windows", "It couldn't be changed.", "Try it in Windows' own settings, under Apps, Startup.";
     UpdateCheck = 40, "Looking for a new version", "GitHub couldn't be asked, or its answer couldn't be read.", "Try again later.";
     UpdateGet = 41, "Downloading a new version", "It didn't arrive, or it couldn't be saved.", "Try again later.";

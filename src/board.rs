@@ -273,28 +273,28 @@ fn read_header_state(ch: usize) -> (Option<(u8, u8)>, bool) {
     (bios, v["held"].as_bool().unwrap_or(true))
 }
 
-fn write_header_state(ch: usize, bios: Option<(u8, u8)>, held: bool) {
+fn write_header_state(ch: usize, bios: Option<(u8, u8)>, held: bool) -> bool {
     let _ = std::fs::create_dir_all(crate::config::dir());
     let mut v = serde_json::json!({ "held": held });
     if let Some((mode, command)) = bios {
         v["mode"] = mode.into();
         v["command"] = command.into();
     }
-    let _ = crate::config::write_atomic(&header_file(ch), &v.to_string());
+    crate::config::write_atomic(&header_file(ch), &v.to_string()).is_ok()
 }
 
 /// Hands a header back to the BIOS if Akari left it in manual mode and nothing drives it any more:
 /// AIO fan control was switched off, fan control could not start, or Akari is stopping for good.
-/// Without this the header would sit at its last duty whatever the temperature did. True when
-/// it was handed back.
+/// Without this the header would sit at its last duty whatever the temperature did. False when
+/// it is ours and couldn't be handed back.
 pub fn release_header_if_held(ch: usize) -> bool {
     if !read_header_state(ch).1 {
-        return false;
+        return true;
     }
     match HeaderControl::open(ch) {
-        Ok(h) if h.marked.get() => h.restore(),
-        // Opening found the BIOS already in charge (and cleared the flag), or the chip can't be reached.
-        _ => false,
+        // Otherwise opening found the BIOS already in charge, and cleared the flag.
+        Ok(h) => !h.marked.get() || h.restore(),
+        Err(_) => false,
     }
 }
 
@@ -338,9 +338,13 @@ impl HeaderControl {
 
     /// Manual mode at `duty` (0–255).
     pub fn set(&self, duty: u8) -> bool {
-        // Say so in the state file first: if Akari dies right after, the next start still knows.
-        if !self.marked.replace(true) {
-            write_header_state(self.ch, self.bios, true);
+        // Say so in the state file first: if Akari dies right after, the next start still knows. Where
+        // that can't be written, the header stays with the BIOS.
+        if !self.marked.get() {
+            if !write_header_state(self.ch, self.bios, true) {
+                return false;
+            }
+            self.marked.set(true);
         }
         self.sio.mutex.with(|| {
             self.sio.write(FAN_MODE_REG[self.ch], 0).is_some() && self.sio.write(FAN_COMMAND_REG[self.ch], duty).is_some()

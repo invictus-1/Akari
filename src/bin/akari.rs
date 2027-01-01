@@ -491,7 +491,10 @@ fn render(ui: &AppWindow) {
             if let Some(g) = fan["gpu_c"].as_f64() {
                 temps.push(Tile { label: "GPU".into(), value: format!("{g:.0}").into(), unit: "°C".into() });
             }
-            temps.push(Tile { label: tr("CASE FANS").into(), value: format!("{:.0}", fan["level_pct"].as_f64().unwrap_or(0.0)).into(), unit: "%".into() });
+            let some = a.state["fans_on"].as_array().is_some_and(|f| !f.is_empty());
+            if some {
+                temps.push(Tile { label: tr("CASE FANS").into(), value: format!("{:.0}", fan["level_pct"].as_f64().unwrap_or(0.0)).into(), unit: "%".into() });
+            }
             if let Some(p) = fan["pump_pct"].as_f64() {
                 temps.push(Tile { label: tr("AIO FANS").into(), value: format!("{p:.0}").into(), unit: "%".into() });
             }
@@ -502,7 +505,7 @@ fn render(ui: &AppWindow) {
                     unit: "rpm".into(),
                 });
             }
-            ui.set_fan_note("".into());
+            ui.set_fan_note(if some || fan["pump_pct"].is_number() { "" } else { tr("None of the devices here has fans that Akari can steer.") }.into());
         } else {
             ui.set_fan_note(
                 if c["fans"].as_bool().unwrap_or(true) {
@@ -592,12 +595,12 @@ fn render(ui: &AppWindow) {
                 });
                 let untried = a.state["untried"].as_array().is_some_and(|u| u.iter().any(|n| n == d));
                 let detail = if untried && detail.is_empty() { tr("New: nobody has tried this one with Akari yet") } else { detail };
-                let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| fill!("Akari couldn't start it: {why}", why = again(why)));
+                let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| if why == akari_core::engine::STOPPED { again(why) } else { fill!("Akari couldn't start it: {why}", why = again(why)) });
                 Device { id: d.into(), used: !left.contains(&d), name: name.into(), detail: detail.into(), own: own.into(), trouble: trouble.into() }
             })
             .collect();
         ui.set_devices_empty(
-            if devices.is_empty() { format!("{} {}", tr("No devices running."), again(a.state["status"].as_str().unwrap_or(""))) } else { String::new() }.into(),
+            if devices.is_empty() { format!("{} {}", tr("No devices running."), again(a.state["status"].as_str().unwrap_or(""))).trim_end().to_string() } else { String::new() }.into(),
         );
         if a.changed("devices", &devices) {
             refill(ui.get_devices(), devices, |m| ui.set_devices(m));
@@ -834,6 +837,10 @@ fn on_reply(ui: &AppWindow, tag: Tag, reply: Value) {
             Tag::Problems | Tag::Quiet => {}
         }
     });
+    // What was changed while the helper was away hasn't reached it yet.
+    if back {
+        flush();
+    }
     render(ui);
 }
 
@@ -853,7 +860,7 @@ fn save_prefs(ui: &AppWindow) {
     let mut v = json!({ "theme": theme(ui), "page": ui.get_page() });
     updates::prefs(ui, &mut v);
     let _ = std::fs::create_dir_all(akari_core::config::dir());
-    let _ = std::fs::write(prefs_path(), v.to_string());
+    let _ = akari_core::config::write_atomic(&prefs_path(), &v.to_string());
 }
 
 /// The icon for the corner of the window, 32 units wide, in the size that needs no scaling.
@@ -875,8 +882,10 @@ fn find_window() -> Option<windows_sys::Win32::Foundation::HWND> {
 
 fn find_titled(title: &str) -> Option<windows_sys::Win32::Foundation::HWND> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
-    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
-    let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // Winit's class: a folder that is open in Explorer can be called Akari too.
+    let (class, title) = (wide("Window Class"), wide(title));
+    let hwnd = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
     (!hwnd.is_null() && unsafe { IsWindowVisible(hwnd) } != 0).then_some(hwnd)
 }
 
@@ -916,6 +925,9 @@ fn set_icon(hwnd: windows_sys::Win32::Foundation::HWND) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Before anything else: also what is loaded later comes from System32 only, never from beside this
+    // file, which as a setup lies among downloads and runs as administrator.
+    unsafe { windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32) };
     // Akari is one file. Windows starts it as the service, the setup and the clock's helper with a
     // word of their own; without one it is the window.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1050,6 +1062,14 @@ fn main() -> Result<(), slint::PlatformError> {
             updates::tell(akari_core::problem_list::Problem::Autostart, 0);
         }
         w.unwrap().set_with_windows(akari_core::setup::starts_with_windows());
+    });
+    ui.on_open_licences(|| {
+        // A file of its own, for whatever program opens texts here.
+        let to = std::env::temp_dir().join("Akari licences.txt");
+        let all = [include_str!("../../LICENSE"), include_str!("../../ADDITIONAL-TERMS.md"), include_str!("../../licenses/THIRD-PARTY.txt")];
+        if std::fs::write(&to, all.join("\n\n")).is_ok() {
+            let _ = std::process::Command::new("notepad.exe").arg(&to).spawn();
+        }
     });
     ui.on_open_setup(|| {
         akari_core::setup::start("--setup");

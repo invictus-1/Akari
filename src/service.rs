@@ -60,7 +60,7 @@ unsafe extern "system" fn main(_: u32, _: *mut windows_sys::core::PWSTR) {
         std::thread::park_timeout(Duration::from_secs(1));
         keeper.lock().unwrap_or_else(|e| e.into_inner()).watch();
     }
-    keeper.lock().unwrap_or_else(|e| e.into_inner()).release();
+    keeper.lock().unwrap_or_else(|e| e.into_inner()).end();
     say(SERVICE_STOPPED);
 }
 
@@ -136,8 +136,9 @@ pub fn install(exe: &std::path::Path) -> bool {
         let mut about = wide("Reads the processor's temperature and the mainboard's sensors for Akari, and steers the pump header where that is switched on.");
         let about = SERVICE_DESCRIPTIONW { lpDescription: about.as_mut_ptr() };
         ChangeServiceConfig2W(s.0, SERVICE_CONFIG_DESCRIPTION, (&raw const about).cast());
-        // Should it ever crash, it comes back: three times a day, not for ever.
-        let mut again = [(SC_ACTION_RESTART, 5000), (SC_ACTION_RESTART, 30_000), (SC_ACTION_RESTART, 60_000), (SC_ACTION_NONE, 0)].map(|(what, wait)| SC_ACTION { Type: what, Delay: wait });
+        // Should it ever crash, it comes back, because its first act is to give the pump back. From the
+        // fourth time in a day on, ten minutes lie in between.
+        let mut again = [(SC_ACTION_RESTART, 5000), (SC_ACTION_RESTART, 30_000), (SC_ACTION_RESTART, 60_000), (SC_ACTION_RESTART, 600_000)].map(|(what, wait)| SC_ACTION { Type: what, Delay: wait });
         let f = SERVICE_FAILURE_ACTIONSW { dwResetPeriod: 86_400, lpRebootMsg: null_mut(), lpCommand: null_mut(), cActions: 4, lpsaActions: again.as_mut_ptr() };
         ChangeServiceConfig2W(s.0, SERVICE_CONFIG_FAILURE_ACTIONS, (&raw const f).cast());
     }

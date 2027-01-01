@@ -217,6 +217,10 @@ pub trait Light: Send {
     }
     /// Shows one color for each light; lights without one go dark.
     fn show(&mut self, colors: &[Color]) -> Result<(), String>;
+    /// Whether `fans` does anything.
+    fn has_fans(&self) -> bool {
+        false
+    }
     /// Sets the speed of the fans on it in percent, for a device that has some. It is called often;
     /// the driver decides when the device is told.
     fn fans(&mut self, _percent: f32) -> Result<(), String> {
