@@ -1,9 +1,11 @@
 //! MSI laptops with SteelSeries lights: the keyboard with a light under each key (KLC) and the bar
-//! at the front with the logo on the lid (ALC).
+//! at the front with the logo on the lid (ALC). In the Raider 16 of 2026 one controller has both.
 //!
 //! How they talk is from the OpenRGB project: MSILaptopController.cpp, MSILaptopControllerDetect.cpp
-//! and RGBController_MSILaptop.cpp, SPDX-License-Identifier: GPL-2.0-or-later. Nothing of it is
-//! saved in the laptop.
+//! and RGBController_MSILaptop.cpp, SPDX-License-Identifier: GPL-2.0-or-later. That the
+//! Raider 16's keyboard takes the messages for the bar too is from msi-lightbar-linux, Copyright (c)
+//! 2026 fenyx, MIT. It sends one more message (09) whose meaning nobody gives, so that one is left
+//! out. Nothing of all this is saved in the laptop.
 
 use super::known::{Family, Model, Seen};
 use super::{AnyWire, Color, Light, Wire};
@@ -15,6 +17,9 @@ const BAR: u16 = 1;
 /// The logo, then a bar of 52.
 const LONG_BAR: u16 = 2;
 const LONG: u8 = 53;
+/// The keyboard, then the logo and a bar of 54.
+const BOTH: u16 = 3;
+const BOTH_BAR: u8 = 55;
 
 const fn model(product: u16, name: &'static str, kind: u16) -> Model {
     Model { vendor: 0x1038, product, interface: Some(0), page: None, usage: None, name, kind }
@@ -23,8 +28,8 @@ const fn model(product: u16, name: &'static str, kind: u16) -> Model {
 const MODELS: &[Model] = &[
     model(0x1122, "MSI laptop keyboard", KEYS),
     model(0x113A, "MSI laptop keyboard", KEYS),
-    // Raider 16 Max HX (B2WI). OpenRGB doesn't know it; it describes itself like the others.
-    model(0x1167, "MSI laptop keyboard", KEYS),
+    // Raider 16 Max HX (B2WI). OpenRGB doesn't know it; on a real one it turned red like the others should.
+    model(0x1167, "MSI laptop keyboard and light bar", BOTH),
     model(0x1161, "MSI laptop light bar", BAR),
     model(0x114B, "MSI laptop light bar", LONG_BAR),
 ];
@@ -50,6 +55,8 @@ const SIZE: usize = 525;
 /// The keyboard doesn't look at more than about a hundred colors in one message.
 const AT_ONCE: usize = 64;
 const AT_ONCE_LONG: usize = 30;
+/// How the message for the bar ends on the Raider 16.
+const END: [u8; 2] = [0x08, 0x39];
 /// A picture that stays the same is told again only this often.
 const REMIND: Duration = Duration::from_secs(1);
 
@@ -62,15 +69,60 @@ struct MsiLaptop {
 }
 
 fn open(wire: AnyWire, model: &Model, _: &Seen, _: &[u8]) -> Result<Box<dyn Light>, String> {
+    let keys = |high: f32| {
+        let all = GRID.iter().enumerate().flat_map(move |(y, row)| row.iter().enumerate().map(move |(x, &k)| (k, (x as f32 / 22.0, y as f32 / 5.0 * high))));
+        all.filter(|(k, _)| *k != 0).chain([(EXTRA.0, (EXTRA.1.0, EXTRA.1.1 * high))])
+    };
+    let bar = |lights: u8| (0..lights).map(move |i| (i, if i == 0 { (0.5, 0.0) } else { ((i - 1) as f32 / (lights - 2) as f32, 1.0) }));
     let lights = match model.kind {
-        KEYS => {
-            let keys = GRID.iter().enumerate().flat_map(|(y, row)| row.iter().enumerate().map(move |(x, &k)| (k, (x as f32 / 22.0, y as f32 / 5.0))));
-            keys.filter(|(k, _)| *k != 0).chain([EXTRA]).collect()
-        }
+        KEYS => keys(1.0).collect(),
         BAR => vec![(0, (0.0, 1.0)), (1, (0.5, 1.0)), (2, (1.0, 1.0)), (3, (0.5, 0.0))],
-        _ => (0..LONG).map(|i| (i, if i == 0 { (0.5, 0.0) } else { ((i - 1) as f32 / (LONG - 2) as f32, 1.0) })).collect(),
+        LONG_BAR => bar(LONG).collect(),
+        // The bar is in front of the last row of keys.
+        _ => keys(0.85).chain(bar(BOTH_BAR)).collect(),
     };
     Ok(Box::new(MsiLaptop { wire, kind: model.kind, lights, sent: None }))
+}
+
+impl MsiLaptop {
+    fn keys(&mut self, named: &[(u8, Color)]) -> Result<(), String> {
+        for part in named.chunks(AT_ONCE) {
+            let mut m = [0; SIZE];
+            (m[1], m[3]) = (0x0C, if self.kind == BAR { 0x06 } else { 0x66 });
+            // Places with the number 0xFF are passed over.
+            m[5..].iter_mut().step_by(4).for_each(|id| *id = 0xFF);
+            for (at, (id, [r, g, b])) in m[5..].chunks_exact_mut(4).zip(part) {
+                at.copy_from_slice(&[*id, *r, *g, *b]);
+            }
+            self.wire.set_feature(&m)?;
+        }
+        Ok(())
+    }
+
+    /// On the Raider 16 the number of lights in a message must never be 11, 24, 36 or 42: it would
+    /// take that for a part of the keyboard and turn it dark. 30 and 25 are fine.
+    fn long_bar(&mut self, named: &[(u8, Color)]) -> Result<(), String> {
+        let parts = named.chunks(AT_ONCE_LONG).count();
+        for (i, part) in named.chunks(AT_ONCE_LONG).enumerate() {
+            let mut m = [0; SIZE];
+            (m[1], m[3]) = (0x0E, part.len() as u8);
+            for (at, (id, c)) in m[5..].chunks_exact_mut(12).zip(part) {
+                at[..3].copy_from_slice(c);
+                (at[9], at[11]) = (1, *id);
+            }
+            if self.kind == BOTH {
+                m[SIZE - 2..].copy_from_slice(&END);
+            }
+            self.wire.set_feature(&m)?;
+            // Now show it: the Raider 16 after each message, the others once at the end.
+            if self.kind == BOTH || i + 1 == parts {
+                let mut m = [0; 65];
+                (m[1], m[3]) = (0x0D, 0x02);
+                self.wire.write(&m)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Light for MsiLaptop {
@@ -86,31 +138,14 @@ impl Light for MsiLaptop {
         }
         self.sent = None;
         let named: Vec<(u8, Color)> = self.lights.iter().map(|l| l.0).zip(all.iter().copied()).collect();
-        if self.kind == LONG_BAR {
-            for part in named.chunks(AT_ONCE_LONG) {
-                let mut m = [0; SIZE];
-                (m[1], m[3]) = (0x0E, part.len() as u8);
-                for (at, (id, c)) in m[5..].chunks_exact_mut(12).zip(part) {
-                    at[..3].copy_from_slice(c);
-                    (at[9], at[11]) = (1, *id);
-                }
-                self.wire.set_feature(&m)?;
+        match self.kind {
+            LONG_BAR => self.long_bar(&named)?,
+            BOTH => {
+                let (keys, bar) = named.split_at(named.len() - BOTH_BAR as usize);
+                self.keys(keys)?;
+                self.long_bar(bar)?;
             }
-            // Now show it.
-            let mut m = [0; 65];
-            (m[1], m[3]) = (0x0D, 0x02);
-            self.wire.write(&m)?;
-        } else {
-            for part in named.chunks(AT_ONCE) {
-                let mut m = [0; SIZE];
-                (m[1], m[3]) = (0x0C, if self.kind == KEYS { 0x66 } else { 0x06 });
-                // Places with the number 0xFF are passed over.
-                m[5..].iter_mut().step_by(4).for_each(|id| *id = 0xFF);
-                for (at, (id, [r, g, b])) in m[5..].chunks_exact_mut(4).zip(part) {
-                    at.copy_from_slice(&[*id, *r, *g, *b]);
-                }
-                self.wire.set_feature(&m)?;
-            }
+            _ => self.keys(&named)?,
         }
         self.sent = Some((all, Instant::now()));
         Ok(())
@@ -130,7 +165,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_gets_its_keys_in_two_messages() {
-        for product in [0x1122, 0x113A, 0x1167] {
+        for product in [0x1122, 0x113A] {
             let (t, mut l) = start(product);
             // The 102 lights OpenRGB has for it, none twice.
             assert_eq!(l.spots().len(), 102);
@@ -184,6 +219,29 @@ mod tests {
         let mut end = vec![0, 0x0D, 0, 0x02];
         end.resize(65, 0);
         assert_eq!(t.log[2], (Way::Write, end));
+    }
+
+    #[test]
+    fn the_raider_16_gets_keys_and_bar() {
+        let (t, mut l) = start(0x1167);
+        assert_eq!(l.spots().len(), 102 + 55);
+        assert!(l.spots().iter().all(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)));
+        let mut colors = vec![[7; 3]; 102];
+        colors.extend((0..55).map(|i| [i, 100, 200]));
+        l.show(&colors).unwrap();
+        let t = t.lock().unwrap();
+        let ways: Vec<(Way, [u8; 4])> = t.log.iter().map(|(w, m)| (*w, [m[0], m[1], m[2], m[3]])).collect();
+        let (f, w) = (Way::Feature, Way::Write);
+        assert_eq!(ways, [(f, [0, 0x0C, 0, 0x66]), (f, [0, 0x0C, 0, 0x66]), (f, [0, 0x0E, 0, 30]), (w, [0, 0x0D, 0, 2]), (f, [0, 0x0E, 0, 25]), (w, [0, 0x0D, 0, 2])]);
+        let sent = t.sent(f);
+        // The logo is light 0, the bar ends with 54.
+        assert_eq!(sent[2][5..29], [0, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 1]);
+        assert_eq!(sent[3][5 + 24 * 12..5 + 25 * 12], [54, 100, 200, 0, 0, 0, 0, 0, 0, 1, 0, 54]);
+        for m in &sent[2..] {
+            assert_eq!((m.len(), &m[523..]), (525, &[0x08, 0x39][..]));
+            assert!(![11, 24, 36, 42].contains(&m[3]));
+        }
+        assert!(sent[3][5 + 25 * 12..523].iter().all(|b| *b == 0));
     }
 
     #[test]

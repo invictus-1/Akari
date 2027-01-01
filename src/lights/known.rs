@@ -162,7 +162,14 @@ fn driver(s: &Seen) -> Option<(&'static str, Driver)> {
 impl Driver {
     /// Somebody has seen it work on a real device.
     pub fn tried(self) -> bool {
-        matches!(self, Driver::AsusAura | Driver::SlInfinity | Driver::Wooting { newer: true })
+        match self {
+            Driver::AsusAura | Driver::SlInfinity | Driver::Wooting { newer: true } => true,
+            Driver::Maker { family, model } => {
+                let m = &FAMILIES[family].models[model];
+                PROVEN.contains(&(m.vendor, m.product))
+            }
+            _ => false,
+        }
     }
 }
 
@@ -174,6 +181,12 @@ impl Model {
             && self.usage.is_none_or(|u| u == s.usage)
     }
 }
+
+/// The makers' devices that somebody has seen light up.
+const PROVEN: [(u16, u16); 1] = [
+    // The keyboard of an MSI Raider 16 Max HX, 2026-12-31.
+    (0x1038, 0x1167),
+];
 
 /// Makers whose devices usually have lights: theirs are named when we can't drive them yet.
 const MAKERS: [(u16, &str); 26] = [

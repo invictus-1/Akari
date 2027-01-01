@@ -331,3 +331,13 @@ fn the_second_line_is_one_of_the_same_device() {
     assert_eq!(other(&all[1], 0x0602), None, "not itself");
     assert_eq!(other(&all[0], 0x0602), None, "not its neighbor's");
 }
+
+#[test]
+fn only_what_somebody_saw_counts_as_tried() {
+    let msi = |product| {
+        let (found, _) = sort(&[Seen { vendor: 0x1038, product, interface: 0, ..Default::default() }]);
+        found[0].driver.tried()
+    };
+    assert!(msi(0x1167));
+    assert!(!msi(0x1122));
+}
