@@ -863,6 +863,9 @@ fn icon(scale: f32) -> slint::Image {
     slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, n, n))
 }
 
+/// The Settings page.
+const SETTINGS: i32 = 4;
+
 fn find_window() -> Option<windows_sys::Win32::Foundation::HWND> {
     find_titled(TITLE)
 }
@@ -934,7 +937,15 @@ fn main() -> Result<(), slint::PlatformError> {
     let own = std::env::var("AKARI_PIPE").map(|p| p.replace('\\', ".")).unwrap_or_default();
     let name: Vec<u16> = format!("Local\\Akari.UI{own}").encode_utf16().chain([0]).collect();
     let _instance = unsafe { windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
-    if unsafe { windows_sys::Win32::Foundation::GetLastError() } == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
+    let second = unsafe { windows_sys::Win32::Foundation::GetLastError() } == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
+    // `--settings`, how the hub opens them: here, or in the window that is open already.
+    let settings = has("--settings");
+    let bell: Vec<u16> = format!("Local\\Akari.Settings{own}").encode_utf16().chain([0]).collect();
+    let bell = unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, bell.as_ptr()) } as isize;
+    if second {
+        if settings {
+            unsafe { windows_sys::Win32::System::Threading::SetEvent(bell as _) };
+        }
         if let Some(hwnd) = find_window() {
             use windows_sys::Win32::UI::WindowsAndMessaging::{SW_RESTORE, SetForegroundWindow, ShowWindow};
             unsafe {
@@ -955,7 +966,17 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let saved = THEMES.iter().position(|t| p["theme"].as_str() == Some(t));
         ui.global::<Theme>().set_picked(saved.unwrap_or(0) as i32);
-        ui.set_page(p["page"].as_i64().unwrap_or(0).clamp(0, 5) as i32);
+        ui.set_page(if settings { SETTINGS } else { p["page"].as_i64().unwrap_or(0).clamp(0, 5) as i32 });
+    }
+    if bell != 0 {
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            while unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(bell as _, u32::MAX) } == 0 {
+                if weak.upgrade_in_event_loop(|ui| ui.invoke_navigate(SETTINGS)).is_err() {
+                    break;
+                }
+            }
+        });
     }
     updates::start(&ui, &p);
 

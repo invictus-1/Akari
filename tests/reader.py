@@ -152,6 +152,10 @@ try:
     key('home'); key('left', 2); key('down', 90); check(points()[0][1] == '20%', 'nothing goes under 20%', points())
     press('Lighting', 'TabItem'); time.sleep(.4); tab_to('Brightness'); x = where(); check(x['value'] == '70%', 'a slider says where it stands', x)
     key('right', 2); check(until(5, lambda: config()['brightness'] == 72), 'arrows move a slider'); picture('3 keyboard on a slider, scrolled to it')
+    # `--settings`, how Seikatsu opens them: in the open window, and in a new one.
+    two = subprocess.run([exe, '--settings'], env=env, timeout=20); check(two.returncode == 0 and until(5, lambda: has('Settings', 'TabItem', on=True)), 'a second start with --settings shows them in the open window')
+    press('Lighting', 'TabItem'); time.sleep(.4); app.kill(); app.wait(10); app = subprocess.Popen([exe, '--settings'], env=env); check(until(30, lambda: window(app.pid)), 'it opens again'); h = window(app.pid)
+    check(until(10, lambda: has('Settings', 'TabItem', on=True)), 'and with --settings on that page')
 finally:
     for p in (reader, app, service):
         if p: p.kill()
