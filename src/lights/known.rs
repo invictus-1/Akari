@@ -184,7 +184,7 @@ impl Model {
 
 /// The makers' devices that somebody has seen light up.
 const PROVEN: [(u16, u16); 1] = [
-    // The keyboard of an MSI Raider 16 Max HX, 2026-12-31.
+    // The keyboard and the light strip of an MSI Raider 16 Max HX, 2026-12-31.
     (0x1038, 0x1167),
 ];
 
