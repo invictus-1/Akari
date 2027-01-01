@@ -78,7 +78,7 @@ $log = Get-Content "$env:LOCALAPPDATA\Akari\akari.log" -Raw; Say ($log -match 'A
 $mine = "$env:LOCALAPPDATA\Akari\Problems"; Say (-not (Test-Path $mine)) 'an administrator''s helper keeps no log'
 $pl = 'C:\g\local\Akari\Problems'; md C:\g\local, C:\g\roaming -Force | Out-Null
 function Stopped { Get-CimInstance Win32_Process -Filter "Name='akari.exe'" | ? { $_.CommandLine -notmatch '--service' } | % { Stop-Process -Id $_.ProcessId -Force }; Until 5 { -not (Helper) } | Out-Null }
-function Theirs($a) { "@set LOCALAPPDATA=C:\g\local`r`n@set APPDATA=C:\g\roaming`r`n@start `"`" `"$exe`" $a" | Set-Content C:\g\go.cmd -Encoding ASCII; Start-Process cmd -Credential $cred -WorkingDirectory C:\g -WindowStyle Hidden -Wait -ArgumentList '/c C:\g\go.cmd' }
+function Theirs($a) { "@set LOCALAPPDATA=C:\g\local`r`n@set APPDATA=C:\g\roaming`r`n@start `"`" `"$exe`" $a" | Set-Content C:\g\go.cmd -Encoding ASCII; Start-Process cmd -Credential $cred -WorkingDirectory C:\g -WindowStyle Hidden -ArgumentList '/c C:\g\go.cmd'; Start-Sleep 2 }   # Not -Wait: that waits for the helper too, which never ends.
 Stopped; Theirs '--helper'; Say ((Until 15 { Helper }) -and (Until 10 { Test-Path "$pl\open.txt" })) "an ordinary person's does: $((Get-ChildItem $pl -EA 0).Name -join ', ')"
 Stopped; Theirs '--helper'; Say ((Until 15 { Helper }) -and (Until 10 { (Get-Content "$pl\problems.txt" -Raw -EA 0) -match 'code 2 ' })) 'ended from outside, it knows that the next time'
 Theirs ''; Say (Until 20 { [W]::Find('Akari') -ne 0 }) 'their window opens'; Start-Sleep 4; Click 'Akari' 70 299; Start-Sleep 1; Shot 7-problems 'Akari'
