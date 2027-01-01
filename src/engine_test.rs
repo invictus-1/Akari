@@ -24,6 +24,9 @@ impl Light for Made {
     fn spots(&self) -> Vec<(f32, f32)> {
         (0..self.zones[0].count).map(|i| (i as f32 / 9.0, 0.5)).collect()
     }
+    fn again(&self) -> Duration {
+        if self.zones[0].name == "Forgets" { Duration::from_millis(50) } else { Duration::from_secs(2) }
+    }
     fn zones(&mut self) -> &mut [Zone] {
         &mut self.zones
     }
@@ -52,7 +55,8 @@ fn made(name: &str) -> (Job, mpsc::Receiver<Told>, Arc<AtomicBool>) {
     let (tell, told) = mpsc::channel();
     let broken = Arc::new(AtomicBool::new(false));
     let b = broken.clone();
-    let open = move || Ok(Box::new(Made { zones: vec![Zone { name: "Strip".into(), count: 4, most: 10, group: 1 }], tell, broken: b }) as Box<dyn Light>);
+    let part = if name == "Forgets" { name } else { "Strip" }.to_string();
+    let open = move || Ok(Box::new(Made { zones: vec![Zone { name: part, count: 4, most: 10, group: 1 }], tell, broken: b }) as Box<dyn Light>);
     (Job { name: name.into(), open: Box::new(open) }, told, broken)
 }
 
@@ -141,4 +145,15 @@ fn an_exit_gives_the_lights_back_and_a_restart_does_not() {
         e.stop(mode);
         assert_eq!(told.try_iter().any(|t| matches!(t, Told::Released)), back, "{mode:?}");
     }
+}
+
+#[test]
+fn a_device_that_forgets_gets_a_still_picture_again_in_time() {
+    let ((a, told_a, _), (b, told_b, _)) = (made("Forgets"), made("Strip"));
+    let e = Engine::with(settings(serde_json::json!({ "effect": "static" })), vec![a, b], None).unwrap();
+    (next(&told_a, &[]), next(&told_b, &[]));
+    std::thread::sleep(Duration::from_secs(1));
+    let (often, rarely) = (told_a.try_iter().count(), told_b.try_iter().count());
+    assert!(often >= 8 && rarely <= 1, "{often} and {rarely}");
+    e.stop(StopMode::Leave);
 }

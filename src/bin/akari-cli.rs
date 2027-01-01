@@ -2,7 +2,7 @@
 //! helper that runs beside the clock.
 
 use akari_core::effects::{Effect, Kind, parse_hex};
-use akari_core::engine::{self, Engine, KEEPALIVE, Settings, StopMode};
+use akari_core::engine::{self, Engine, Settings, StopMode};
 use akari_core::{config, fan, sensors};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage:
   akari-cli scan          what is connected (only looks; opens nothing)
+  akari-cli known         every device Akari knows by name
   akari-cli temps         processor (needs administrator) and graphics card temperatures
   akari-cli sensors [--watch]
   akari-cli run [effect] [options]   show one effect without the helper
@@ -28,6 +29,11 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("scan") => scan(),
+        Some("known") => {
+            let names: std::collections::BTreeSet<_> = akari_core::lights::known::FAMILIES.iter().flat_map(|f| f.models).map(|m| m.name).collect();
+            names.iter().for_each(|n| println!("{n}"));
+            Ok(())
+        }
         Some("temps") => temps(),
         Some("sensors") => read_sensors(args.get(1).is_some_and(|a| a == "--watch")),
         Some("run") => run(&args[1..]),
@@ -144,7 +150,7 @@ fn run(args: &[String]) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let s = stop.clone();
     ctrlc::set_handler(move || s.store(true, Ordering::SeqCst))?;
-    println!("{:?}, at most {} pictures a second, sent again every {KEEPALIVE:?}. Ctrl+C to stop.", settings.effect.kind, settings.fps);
+    println!("{:?}, at most {} pictures a second. Ctrl+C to stop.", settings.effect.kind, settings.fps);
     let curves = cfg.curves();
     let engine = Engine::start(settings, filter.as_deref(), fans.then_some(&curves), false)?;
     println!("{}", engine.devices().join(", "));

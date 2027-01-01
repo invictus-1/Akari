@@ -14,8 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
-/// How often a picture is sent again so devices that fall back to their own effects stay put.
-pub const KEEPALIVE: Duration = Duration::from_secs(2);
 /// A device that refuses this many pictures in a row counts as unplugged.
 const LOST_AFTER: u32 = 30;
 /// How long between two tries while a device refuses.
@@ -170,11 +168,10 @@ pub fn old_app_runs() -> bool {
 fn real(found: &known::Found) -> Job {
     let f = found.clone();
     let open = move || {
-        let dev = hidapi::HidApi::new().and_then(|api| api.open_path(&f.seen.path)).map_err(|e| e.to_string())?;
-        let mut about = vec![0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
-        let n = dev.get_report_descriptor(&mut about).unwrap_or(0);
-        about.truncate(n);
-        known::open(&f, Box::new(dev), &about)
+        let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+        let line = lights::Line::open(&api, &f.seen)?;
+        let about = line.about();
+        known::open(&f, Box::new(line), &about)
     };
     Job { name: found.name.clone(), open: Box::new(open) }
 }
@@ -358,7 +355,8 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
     drop(started);
 
     let (mut effect, mut spots) = (held(&shared.settings).effect.clone(), light.spots());
-    let (mut version, mut period, mut step) = (u64::MAX, KEEPALIVE, 1u8);
+    let again = light.again();
+    let (mut version, mut period, mut step) = (u64::MAX, again, 1u8);
     // A device with a look of its own keeps its own effect time, at that look's speed.
     let mut own_clock: Option<Clock> = None;
     let mut heat_seen = u64::MAX;
@@ -375,7 +373,7 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
                 c
             });
             effect = own.unwrap_or(&s.effect).clone();
-            period = if effect.timed() { Duration::from_secs_f32(1.0 / s.fps.clamp(1.0, 240.0)) } else { KEEPALIVE };
+            period = if effect.timed() { Duration::from_secs_f32(1.0 / s.fps.clamp(1.0, 240.0)) } else { again };
             step = s.step.max(1);
             if let Some(counts) = s.zones.get(&name) {
                 lights::set_counts(&mut *light, counts);
@@ -405,7 +403,7 @@ fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanSha
         next = (next + period).max(now);
         let t = own_clock.as_ref().map_or_else(|| held(&shared.clock).now(), |c| c.now());
         let picture: Vec<Color> = spots.iter().map(|&(u, v)| effect.sample(u, v, t)).collect();
-        let due = shown_at.elapsed() >= KEEPALIVE || shown.as_ref().is_none_or(|s| change(s, &picture) >= step);
+        let due = shown_at.elapsed() >= again || shown.as_ref().is_none_or(|s| change(s, &picture) >= step);
         if !due {
             continue;
         }

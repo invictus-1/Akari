@@ -20,6 +20,19 @@ pub struct Seen {
     pub path: CString,
 }
 
+impl Seen {
+    /// Another way into the same device.
+    pub fn beside<'a>(&self, all: &'a [Seen], interface: Option<i32>, page: Option<u16>, usage: Option<u16>) -> Option<&'a Seen> {
+        all.iter().find(|s| {
+            (s.vendor, s.product, &s.serial) == (self.vendor, self.product, &self.serial)
+                && s.path != self.path
+                && interface.is_none_or(|i| i == s.interface)
+                && page.is_none_or(|p| p == s.page)
+                && usage.is_none_or(|u| u == s.usage)
+        })
+    }
+}
+
 /// A device that one of the makers' files knows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Model {
@@ -42,7 +55,65 @@ pub struct Family {
 }
 
 /// Every maker's file. The first one that knows a device gets it.
-pub const FAMILIES: &[Family] = &[];
+pub const FAMILIES: &[Family] = &[
+    super::amd_wraith_prism::FAMILY,
+    super::anne_pro::FAMILY,
+    super::asus_ally::FAMILY,
+    super::asus_aura_usb::FAMILY,
+    super::asus_keyboard::FAMILY,
+    super::asus_mat_stand::FAMILY,
+    super::asus_monitor::FAMILY,
+    super::asus_mouse::FAMILY,
+    super::bloody::FAMILY,
+    super::cooler_master_argb::FAMILY,
+    super::cooler_master_desk::FAMILY,
+    super::cooler_master_keys::FAMILY,
+    super::cooler_master_mouse::FAMILY,
+    super::corsair_classic::FAMILY,
+    super::corsair_k55::FAMILY,
+    super::corsair_node::FAMILY,
+    super::corsair_v2::FAMILY,
+    super::corsair_void::FAMILY,
+    super::cryorig_h7::FAMILY,
+    super::deep_rgb::FAMILY,
+    super::ducky::FAMILY,
+    super::evga_keyboard::FAMILY,
+    super::evga_x12::FAMILY,
+    super::gigabyte_fusion2::FAMILY,
+    super::hyperx_keyboards::FAMILY,
+    super::hyperx_small::FAMILY,
+    super::hyte_keyboard::FAMILY,
+    super::keychron_qmk::FAMILY,
+    super::lian_li_trinity::FAMILY,
+    super::lian_li_uni::FAMILY,
+    super::logitech_g600::FAMILY,
+    super::logitech_keys::FAMILY,
+    super::logitech_two_lines::FAMILY,
+    super::logitech_x56::FAMILY,
+    super::logitech_zones::FAMILY,
+    super::msi_laptop::FAMILY,
+    super::msi_monitor::FAMILY,
+    super::msi_mystic_light::FAMILY,
+    super::msi_three_zones::FAMILY,
+    super::nollie::FAMILY,
+    super::nzxt_hue2::FAMILY,
+    super::nzxt_kraken::FAMILY,
+    super::nzxt_mouse::FAMILY,
+    super::qmk_vial::FAMILY,
+    super::radeon_6000::FAMILY,
+    super::razer_chroma::FAMILY,
+    super::razer_kraken::FAMILY,
+    super::roccat::FAMILY,
+    super::roccat_keyboards::FAMILY,
+    super::sony_gamepad::FAMILY,
+    super::srgbmods_pico::FAMILY,
+    super::steelseries_apex::FAMILY,
+    super::steelseries_apex_zones::FAMILY,
+    super::steelseries_mice::FAMILY,
+    super::steelseries_qck::FAMILY,
+    super::thermaltake_poseidon::FAMILY,
+    super::thermaltake_riing::FAMILY,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Driver {
@@ -64,7 +135,7 @@ pub struct Found {
 fn driver(s: &Seen) -> Option<(&'static str, Driver)> {
     Some(match (s.vendor, s.product, s.page, s.usage) {
         (_, _, 0x59, 0x01) => ("", Driver::Standard),
-        (0x0B05, 0x19AF, 0xFF72, 0xA1) | (0x0B05, 0x1939 | 0x1AA6 | 0x1BED, ..) => ("ASUS Aura mainboard", Driver::AsusAura),
+        (0x0B05, 0x19AF, 0xFF72, 0xA1) | (0x0B05, 0x18F3 | 0x1939 | 0x1AA6 | 0x1BED, ..) => ("ASUS Aura mainboard", Driver::AsusAura),
         (0x0CF2, 0xA102, 0xFF72, 0xA1) if s.interface == 1 => ("Lian Li SL Infinity hub", Driver::SlInfinity),
         (0x31E3, p, page @ (0x1337 | 0xFF55), _) => {
             let name = match p & 0xFFF0 {
@@ -105,7 +176,7 @@ impl Model {
 }
 
 /// Makers whose devices usually have lights: theirs are named when we can't drive them yet.
-const MAKERS: [(u16, &str); 22] = [
+const MAKERS: [(u16, &str); 26] = [
     (0x0B05, "ASUS"),
     (0x1532, "Razer"),
     (0x1B1C, "Corsair"),
@@ -128,6 +199,10 @@ const MAKERS: [(u16, &str); 22] = [
     (0x3633, "DeepCool"),
     (0x3842, "EVGA"),
     (0x0416, "Lian Li"),
+    (0x10F5, "Turtle Beach"),
+    (0x3402, "HYTE"),
+    (0x3282, "Mountain"),
+    (0x187C, "Alienware"),
 ];
 
 /// Every device we can drive, each once, and the names of those we only recognise.

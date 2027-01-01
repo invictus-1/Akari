@@ -10,11 +10,71 @@
 //! **Nothing here may save anything inside a device** (many have a memory that wears out), and
 //! whatever a device answers is checked before it is used.
 
+pub mod amd_wraith_prism;
+pub mod anne_pro;
+pub mod asus_ally;
 pub mod asus_aura;
+pub mod asus_aura_usb;
+pub mod asus_keyboard;
+pub mod asus_mat_stand;
+pub mod asus_monitor;
+pub mod asus_mouse;
+pub mod bloody;
+pub mod changed;
+pub mod cooler_master_argb;
+pub mod cooler_master_desk;
+pub mod cooler_master_keys;
+pub mod cooler_master_mouse;
+pub mod corsair_classic;
+pub mod corsair_k55;
+pub mod corsair_node;
+pub mod corsair_v2;
+pub mod corsair_void;
+pub mod cryorig_h7;
+pub mod deep_rgb;
 pub mod descriptor;
+pub mod ducky;
+pub mod evga_keyboard;
+pub mod evga_x12;
+pub mod gigabyte_fusion2;
+pub mod hyperx_keyboards;
+pub mod hyperx_small;
+pub mod hyte_keyboard;
+pub mod keychron_qmk;
 pub mod known;
 pub mod lamp_array;
 pub mod lian_li;
+pub mod lian_li_trinity;
+pub mod lian_li_uni;
+pub mod logitech;
+pub mod logitech_g600;
+pub mod logitech_keys;
+pub mod logitech_two_lines;
+pub mod logitech_x56;
+pub mod logitech_zones;
+pub mod msi_laptop;
+pub mod msi_monitor;
+pub mod msi_mystic_light;
+pub mod msi_mystic_light_761;
+pub mod msi_three_zones;
+pub mod nollie;
+pub mod nzxt_hue2;
+pub mod nzxt_kraken;
+pub mod nzxt_mouse;
+pub mod qmk_vial;
+pub mod radeon_6000;
+pub mod razer_chroma;
+pub mod razer_kraken;
+pub mod roccat;
+pub mod roccat_keyboards;
+pub mod sony_gamepad;
+pub mod srgbmods_pico;
+pub mod steelseries_apex;
+pub mod steelseries_apex_zones;
+pub mod steelseries_mice;
+pub mod steelseries_qck;
+pub mod thermaltake_poseidon;
+pub mod thermaltake_riing;
 pub mod wooting;
 
 #[cfg(test)]
@@ -40,6 +100,10 @@ pub trait Wire {
     fn read(&mut self, _wait: Duration) -> Result<Option<Vec<u8>>, String> {
         Err("this line can't do that".into())
     }
+    /// A second line to the same device, for those that listen in two places at once.
+    fn other(&mut self, _interface: Option<i32>, _page: Option<u16>, _usage: Option<u16>) -> Result<AnyWire, String> {
+        Err("this line has no other beside it".into())
+    }
     /// A pause the device needs. Made-up devices don't.
     fn pause(&mut self, _time: Duration) {}
 }
@@ -59,33 +123,63 @@ impl Wire for AnyWire {
     fn read(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
         (**self).read(wait)
     }
+    fn other(&mut self, interface: Option<i32>, page: Option<u16>, usage: Option<u16>) -> Result<AnyWire, String> {
+        (**self).other(interface, page, usage)
+    }
     fn pause(&mut self, time: Duration) {
         (**self).pause(time)
     }
 }
 
-impl Wire for hidapi::HidDevice {
+/// A line to a real device.
+pub struct Line {
+    dev: hidapi::HidDevice,
+    seen: known::Seen,
+}
+
+impl Line {
+    pub fn open(api: &hidapi::HidApi, seen: &known::Seen) -> Result<Self, String> {
+        Ok(Self { dev: api.open_path(&seen.path).map_err(|e| e.to_string())?, seen: seen.clone() })
+    }
+
+    /// The device's own description of its messages.
+    pub fn about(&self) -> Vec<u8> {
+        let mut about = vec![0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
+        let n = self.dev.get_report_descriptor(&mut about).unwrap_or(0);
+        about.truncate(n);
+        about
+    }
+}
+
+impl Wire for Line {
     fn get_feature(&mut self, id: u8, len: usize) -> Result<Vec<u8>, String> {
         let mut buf = vec![0; len.max(1)];
         buf[0] = id;
-        let n = self.get_feature_report(&mut buf).map_err(|e| e.to_string())?;
+        let n = self.dev.get_feature_report(&mut buf).map_err(|e| e.to_string())?;
         buf.truncate(n.min(len));
         Ok(buf)
     }
 
     fn set_feature(&mut self, report: &[u8]) -> Result<(), String> {
-        self.send_feature_report(report).map_err(|e| e.to_string())
+        self.dev.send_feature_report(report).map_err(|e| e.to_string())
     }
 
     fn write(&mut self, report: &[u8]) -> Result<(), String> {
-        hidapi::HidDevice::write(self, report).map(|_| ()).map_err(|e| e.to_string())
+        self.dev.write(report).map(|_| ()).map_err(|e| e.to_string())
     }
 
     fn read(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
         let mut buf = vec![0; 1024];
-        let n = self.read_timeout(&mut buf, wait.as_millis() as i32).map_err(|e| e.to_string())?;
+        let n = self.dev.read_timeout(&mut buf, wait.as_millis() as i32).map_err(|e| e.to_string())?;
         buf.truncate(n);
         Ok((n > 0).then_some(buf))
+    }
+
+    fn other(&mut self, interface: Option<i32>, page: Option<u16>, usage: Option<u16>) -> Result<AnyWire, String> {
+        let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+        let all = known::look(&api);
+        let beside = self.seen.beside(&all, interface, page, usage).ok_or("one of its two lines is missing")?;
+        Ok(Box::new(Line::open(&api, beside)?))
     }
 
     fn pause(&mut self, time: Duration) {
@@ -115,6 +209,11 @@ pub trait Light: Send {
     /// Whether the device may be told something new already.
     fn ready(&self) -> bool {
         true
+    }
+    /// How long a picture stays before the device goes back to its own effects: a still one is sent
+    /// again this often.
+    fn again(&self) -> Duration {
+        Duration::from_secs(2)
     }
     /// Shows one color for each light; lights without one go dark.
     fn show(&mut self, colors: &[Color]) -> Result<(), String>;

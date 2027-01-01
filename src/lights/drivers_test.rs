@@ -301,6 +301,8 @@ fn no_model_of_any_maker_falls_over() {
             let s = Seen { vendor: m.vendor, product: m.product, interface: m.interface.unwrap_or(0), page: m.page.unwrap_or(0), usage: m.usage.unwrap_or(0), ..Default::default() };
             let (found, _) = sort(&[s]);
             assert_eq!(found.len(), 1, "{} isn't found", m.name);
+            // Another entry with the same numbers would hide it.
+            assert_eq!(found[0].driver, Driver::Maker { family, model }, "{} ({:04X}:{:04X}) is taken for {}", m.name, m.vendor, m.product, found[0].name);
             for babble in [None, Some(vec![]), Some(vec![0u8; 65]), Some(vec![0xFF; 65]), Some(vec![0xFF; 1024]), Some((0..=255u8).collect())] {
                 let (t, wire) = twin::twin(move |_, _| babble.clone().into_iter().collect());
                 let Ok(mut light) = open(&Found { name: "x".into(), driver: Driver::Maker { family, model }, seen: found[0].seen.clone() }, wire, &[]) else { continue };
@@ -318,4 +320,14 @@ fn no_model_of_any_maker_falls_over() {
             }
         }
     }
+}
+
+#[test]
+fn the_second_line_is_one_of_the_same_device() {
+    let at = |serial: &str, page, usage, path: &str| Seen { path: std::ffi::CString::new(path).unwrap(), ..seen(0x046D, 0xC33C, page, usage, 1, "G513", serial) };
+    let all = [at("b", 0xFF43, 0x0604, "b4"), at("a", 0xFF43, 0x0602, "a2"), at("a", 0xFF43, 0x0604, "a4")];
+    let other = |s: &Seen, usage| s.beside(&all, Some(1), Some(0xFF43), Some(usage)).map(|s| s.path.to_str().unwrap().to_string());
+    assert_eq!(other(&all[1], 0x0604).as_deref(), Some("a4"));
+    assert_eq!(other(&all[1], 0x0602), None, "not itself");
+    assert_eq!(other(&all[0], 0x0602), None, "not its neighbor's");
 }

@@ -10,6 +10,9 @@ use std::time::Duration;
 pub enum Way {
     Write,
     Feature,
+    /// The same on the second line of a device that has two.
+    OtherWrite,
+    OtherFeature,
 }
 
 #[derive(Default)]
@@ -35,16 +38,22 @@ pub type Shared = Arc<Mutex<Twin>>;
 /// Gets each message and gives the answers to it.
 pub type Answer = Box<dyn FnMut(Way, &[u8]) -> Vec<Vec<u8>> + Send>;
 
-struct Line(Shared, Answer);
+/// The flag: whether it is the second one.
+struct Line(Shared, Arc<Mutex<Answer>>, bool);
 
 impl Line {
     fn take(&mut self, way: Way, m: &[u8]) -> Result<(), String> {
+        let way = match way {
+            Way::Write if self.2 => Way::OtherWrite,
+            Way::Feature if self.2 => Way::OtherFeature,
+            w => w,
+        };
         let mut t = self.0.lock().unwrap();
         if t.gone {
             return Err("unplugged".into());
         }
         t.log.push((way, m.to_vec()));
-        t.answers.extend((self.1)(way, m));
+        t.answers.extend((self.1.lock().unwrap())(way, m));
         Ok(())
     }
 }
@@ -72,6 +81,10 @@ impl Wire for Line {
         }
         Ok(t.answers.pop_front())
     }
+    /// Both lines share one list of answers.
+    fn other(&mut self, _: Option<i32>, _: Option<u16>, _: Option<u16>) -> Result<AnyWire, String> {
+        Ok(Box::new(Line(self.0.clone(), self.1.clone(), true)))
+    }
     fn pause(&mut self, time: Duration) {
         self.0.lock().unwrap().paused += time;
     }
@@ -79,5 +92,5 @@ impl Wire for Line {
 
 pub fn twin(answer: impl FnMut(Way, &[u8]) -> Vec<Vec<u8>> + Send + 'static) -> (Shared, AnyWire) {
     let t = Shared::default();
-    (t.clone(), Box::new(Line(t, Box::new(answer))))
+    (t.clone(), Box::new(Line(t, Arc::new(Mutex::new(Box::new(answer))), false)))
 }
