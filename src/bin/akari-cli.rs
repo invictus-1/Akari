@@ -3,8 +3,8 @@
 
 use akari_core::effects::{Effect, Kind, parse_hex};
 use akari_core::engine::{self, Engine, Settings, StopMode};
-use akari_core::lights::{self, Light};
-use akari_core::{config, fan, gate, memory, pawnio, sensors};
+use akari_core::lights;
+use akari_core::{config, fan, sensors};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -14,8 +14,6 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "usage:
   akari-cli scan          what is connected (only looks; opens nothing)
   akari-cli about TEXT    how the devices with TEXT in their name describe their messages (sends nothing)
-  akari-cli memory look   where light chips answer on the memory (needs administrator; writes nothing)
-  akari-cli memory try    the memory in red for ten seconds, then its own effect again
   akari-cli known         every device Akari knows by name
   akari-cli temps         processor (needs administrator) and graphics card temperatures
   akari-cli sensors [--watch]
@@ -39,7 +37,6 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("about") if args.len() == 2 => about(&args[1].to_lowercase()),
-        Some("memory") => try_memory(args.get(1).map_or("", |a| a)),
         Some("temps") => temps(),
         Some("sensors") => read_sensors(args.get(1).is_some_and(|a| a == "--watch")),
         Some("run") => run(&args[1..]),
@@ -106,51 +103,6 @@ fn about(name: &str) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn try_memory(what: &str) -> Result<()> {
-    if !matches!(what, "look" | "try") {
-        bail!("{USAGE}");
-    }
-    if engine::old_app_runs() {
-        bail!("RGB Lighting System is still running. Exit it beside the clock first.");
-    }
-    let mut gate = pawnio::memory_gate().map_err(|e| anyhow!("the memory's bus can't be reached: {e}"))?;
-    if what == "look" {
-        let found = memory::look(&mut gate).map_err(|e| anyhow!("stopped: {e}. Nothing was written to them."))?;
-        println!("Light chips at {found:02X?}; expected at {:02X?}. Nothing was written to them.", gate::PLACES);
-        return Ok(());
-    }
-    // Windows ends the program as soon as this returns when its window is closed, so it waits for the end.
-    unsafe extern "system" fn ended(_: u32) -> i32 {
-        STOP.store(true, Ordering::SeqCst);
-        let from = Instant::now();
-        while !DONE.load(Ordering::SeqCst) && from.elapsed() < Duration::from_millis(4500) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        1
-    }
-    static STOP: AtomicBool = AtomicBool::new(false);
-    static DONE: AtomicBool = AtomicBool::new(false);
-    if unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(ended), 1) } == 0 {
-        bail!("Windows wouldn't tell when this is closed. Nothing was sent.");
-    }
-    // One stick first.
-    let at = gate::PLACES[0];
-    let mut m = memory::Memory::open(gate, &[at]).map_err(|e| anyhow!("No color was sent: {e}"))?;
-    println!("The light chip at {at:02X} is the kind we know.");
-    let shown = if STOP.load(Ordering::SeqCst) { Ok(()) } else { m.show(&vec![[255, 0, 0]; m.spots().len()]) };
-    if shown.is_ok() {
-        println!("One stick is red for ten seconds.");
-        let from = Instant::now();
-        while from.elapsed() < Duration::from_secs(10) && !STOP.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-    let back = m.release();
-    println!("{}", if back.is_ok() { "The stick was told to show its own effect again. If it stays red, that goes when the PC has been switched off completely." } else { "The stick could not be told to show its own effect again. It does when the PC has been switched off completely." });
-    DONE.store(true, Ordering::SeqCst);
-    shown.and(back).map_err(|e| anyhow!(e))
 }
 
 fn temps() -> Result<()> {

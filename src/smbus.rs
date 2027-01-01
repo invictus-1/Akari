@@ -1,5 +1,5 @@
 //! The I2C buses of graphics cards: what a bus can do, whoever provides it. The mainboard's, where the
-//! memory sits, isn't one of them: see `gate.rs`.
+//! memory sits, isn't one of them and is left alone.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BusKind {
