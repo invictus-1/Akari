@@ -2,6 +2,7 @@
 //! load), DDR5 DIMMs (each stick's SPD hub), NVMe/SATA drives and the fans Akari drives.
 //! Everything is a plain read; nothing here writes to hardware.
 
+use crate::words::key;
 use crate::fan::FanShared;
 use crate::pawnio::CpuTemp;
 use crate::smbus::SharedBus;
@@ -248,3 +249,14 @@ fn drive_name(h: HANDLE) -> Option<String> {
     let end = buf[off..].iter().position(|&b| b == 0).map_or(buf.len(), |p| off + p);
     Some(String::from_utf8_lossy(&buf[off..end]).trim().to_string()).filter(|s| !s.is_empty())
 }
+
+/// Names in the readings that aren't a maker's. They travel in English and are translated where they are shown.
+pub const NAMES: &[&str] = &[
+    key("Core"), key("Hot spot"), key("Memory junction"), key("Fan"), key("Fan {n}"), key("Fan {n} speed"), key("Load"), key("Memory"), key("Drives"), key("Drive {n}"), key("Fans"),
+    key("Fan control level"), key("Motherboard"), key("Motherboard fans"), key("CMOS battery"), key("CPU package"), key("CPU_Opt fan"),
+    // The two plain themes; the other eight keep their Japanese names.
+    key("Dark"), key("Light"),
+    // The parts of a device.
+    key("Board"), key("Board strip {n}"), key("Header {n}"), key("Port {n}"), key("Channel {n}"),
+];
+

@@ -2,6 +2,7 @@
 
 use crate::{SetupWindow, Theme};
 use akari_core::setup::{self, Mode};
+use akari_core::words::tr;
 use akari_core::{pawnio, service};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::time::{Duration, Instant};
@@ -71,6 +72,7 @@ pub fn run(mode: Mode, quiet: bool) -> i32 {
 
 fn window(mode: Mode) -> Result<(), slint::PlatformError> {
     let ui = SetupWindow::new()?;
+    crate::speak(&ui.global::<crate::T>());
     ui.global::<Theme>().set_picked(LOOK);
     ui.set_dark_paper(lantern([56.0, 34.0, 26.0], [98.0, 64.0, 47.0], [40.0, 24.0, 18.0]));
     ui.set_lit_paper(lantern([228.0, 104.0, 38.0], [255.0, 224.0, 158.0], [176.0, 74.0, 24.0]));
@@ -101,7 +103,7 @@ fn window(mode: Mode) -> Result<(), slint::PlatformError> {
             let _ = w.upgrade_in_event_loop(move |ui| {
                 let mut said = setup::explain(code, mode);
                 if said.is_empty() && mode == Mode::Install && akari_core::engine::old_app_runs() {
-                    said = "RGB Lighting System is still running, so Akari waits. Exit that one beside the clock, then choose \"Restart devices\" in Akari's menu there.";
+                    said = tr("RGB Lighting System is still running, so Akari waits. Exit that one beside the clock, then choose Restart devices in Akari's menu there.");
                 }
                 if setup::fine(code) {
                     ui.set_step(setup::STEPS as i32);

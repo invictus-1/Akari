@@ -5,7 +5,7 @@ pub const APP: &str = "Akari";
 /// The drivers in `lights` are left out on purpose: their names tell what somebody owns. They show as "other-code 0".
 pub const FILES: &[&str] = &[
     "board.rs", "config.rs", "effects.rs", "engine.rs", "engine_test.rs", "fan.rs", "gpu.rs", "hardware.rs", "hardware_test.rs", "helper.rs", "icon.rs", "ipc.rs", "lib.rs", "pawnio.rs", "problem_list.rs",
-    "problems.rs", "problems_test.rs", "repaint.rs", "sensors.rs", "service.rs", "setup.rs", "setup_window.rs", "smbus.rs", "trouble.rs", "update.rs", "update_tests.rs", "updates.rs",
+    "problems.rs", "problems_test.rs", "repaint.rs", "sensors.rs", "service.rs", "setup.rs", "setup_window.rs", "smbus.rs", "trouble.rs", "update.rs", "update_tests.rs", "updates.rs", "words.rs", "words_list.rs",
 ];
 #[cfg(test)]
 pub const SOURCES: &[&str] = &["src"];

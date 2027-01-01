@@ -9,19 +9,31 @@ export struct Palette {
     s0: color, s1: color, s2: color, line: color, strong: color, ink: color, muted: color, off: color, accent: color, on: color,
 }
 
+/// What Akari says, in the person's language: the English text is the key, see `words.rs`.
+export global T {
+    /// Which language, so that every text asks again when it changes.
+    in property <int> now;
+    in property <string> font: "Segoe UI Variable Text";
+    pure callback find(string, int) -> string;
+    /// The same with one place, `{v}`, to fill.
+    pure callback fill(string, string, int) -> string;
+    public pure function f(key: string, v: string) -> string { return root.fill(key, v, root.now); }
+    public pure function s(key: string) -> string { return root.find(key, root.now); }
+}
+
 export global Theme {
     // The order is the one of THEMES in akari.rs. All text on these keeps a contrast of at least 4.5.
     out property <[Palette]> all: [
-        { name: "Dark", about: "The plain one", dark: true, s0: #0b0d10, s1: #14171c, s2: #1d2128, line: #2a2f38, strong: #5a6270, ink: #e8ebf0, muted: #9aa3b0, off: #262a31, accent: #3b82ff, on: #0b0d10 },
-        { name: "Light", about: "The plain one, bright", dark: false, s0: #f4f5f7, s1: #ffffff, s2: #e9ebef, line: #d3d7de, strong: #8a929e, ink: #12151a, muted: #545c68, off: #c9ced6, accent: #1f5fd6, on: #ffffff },
-        { name: "Hotaru 蛍", about: "Fireflies over dark grass", dark: true, s0: #0c1510, s1: #14211a, s2: #222f27, line: #303e35, strong: #5f6e60, ink: #dff0d8, muted: #8a9988, off: #344238, accent: #e6d24a, on: #0c1510 },
-        { name: "Yoake 夜明け", about: "First light, indigo to gold", dark: true, s0: #1b1a33, s1: #2a2748, s2: #393553, line: #47425d, strong: #797081, ink: #fbe9df, muted: #aca0a7, off: #4b4660, accent: #ff9e6d, on: #1b1a33 },
-        { name: "Tsukiyo 月夜", about: "Moonlight on still water", dark: true, s0: #0e1420, s1: #18202f, s2: #262e3d, line: #343c4b, strong: #636b78, ink: #e3eaf5, muted: #9097a4, off: #38404f, accent: #a9c1ee, on: #0e1420 },
-        { name: "Momiji 紅葉", about: "Maple leaves drifting down", dark: true, s0: #1f1210, s1: #2e1b17, s2: #3c2925, line: #4a3732, strong: #78665e, ink: #f7e5d8, muted: #a5938a, off: #4e3b36, accent: #e4572e, on: #1f1210 },
-        { name: "Shinkai 深海", about: "Glow of the deep sea", dark: true, s0: #06141c, s1: #0c222d, s2: #1a303b, line: #283f48, strong: #576f77, ink: #d3eef0, muted: #829aa0, off: #2c434c, accent: #25c7c0, on: #06141c },
-        { name: "Hanabi 花火", about: "Fireworks, one after another", dark: true, s0: #100d18, s1: #1c1728, s2: #2b2637, line: #3a3546, strong: #686373, ink: #f3ecfb, muted: #948e9e, off: #3e394a, accent: #ff5d8f, on: #100d18 },
-        { name: "Sakura 桜", about: "Petals on a pale morning", dark: false, s0: #fbf1f2, s1: #ffffff, s2: #efe3e5, line: #e6e1e3, strong: #9a888e, ink: #4a2b35, muted: #765f66, off: #e2dddf, accent: #b92a5e, on: #ffffff },
-        { name: "Chōchin 提灯", about: "Paper lanterns at a festival", dark: true, s0: #211410, s1: #321e16, s2: #402d24, line: #4f3b31, strong: #7d695d, ink: #ffeeda, muted: #a89788, off: #533f35, accent: #ffad42, on: #211410 },
+        { name: "Dark", about: "The plain one.", dark: true, s0: #0b0d10, s1: #14171c, s2: #1d2128, line: #2a2f38, strong: #5a6270, ink: #e8ebf0, muted: #9aa3b0, off: #262a31, accent: #3b82ff, on: #0b0d10 },
+        { name: "Light", about: "The plain one, bright.", dark: false, s0: #f4f5f7, s1: #ffffff, s2: #e9ebef, line: #d3d7de, strong: #8a929e, ink: #12151a, muted: #545c68, off: #c9ced6, accent: #1f5fd6, on: #ffffff },
+        { name: "Hotaru 蛍", about: "Fireflies over dark grass.", dark: true, s0: #0c1510, s1: #14211a, s2: #222f27, line: #303e35, strong: #5f6e60, ink: #dff0d8, muted: #8a9988, off: #344238, accent: #e6d24a, on: #0c1510 },
+        { name: "Yoake 夜明け", about: "First light, indigo to gold.", dark: true, s0: #1b1a33, s1: #2a2748, s2: #393553, line: #47425d, strong: #797081, ink: #fbe9df, muted: #aca0a7, off: #4b4660, accent: #ff9e6d, on: #1b1a33 },
+        { name: "Tsukiyo 月夜", about: "Moonlight on still water.", dark: true, s0: #0e1420, s1: #18202f, s2: #262e3d, line: #343c4b, strong: #636b78, ink: #e3eaf5, muted: #9097a4, off: #38404f, accent: #a9c1ee, on: #0e1420 },
+        { name: "Momiji 紅葉", about: "Maple leaves drifting down.", dark: true, s0: #1f1210, s1: #2e1b17, s2: #3c2925, line: #4a3732, strong: #78665e, ink: #f7e5d8, muted: #a5938a, off: #4e3b36, accent: #e4572e, on: #1f1210 },
+        { name: "Shinkai 深海", about: "Glow of the deep sea.", dark: true, s0: #06141c, s1: #0c222d, s2: #1a303b, line: #283f48, strong: #576f77, ink: #d3eef0, muted: #829aa0, off: #2c434c, accent: #25c7c0, on: #06141c },
+        { name: "Hanabi 花火", about: "Fireworks, one after another.", dark: true, s0: #100d18, s1: #1c1728, s2: #2b2637, line: #3a3546, strong: #686373, ink: #f3ecfb, muted: #948e9e, off: #3e394a, accent: #ff5d8f, on: #100d18 },
+        { name: "Sakura 桜", about: "Petals on a pale morning.", dark: false, s0: #fbf1f2, s1: #ffffff, s2: #efe3e5, line: #e6e1e3, strong: #9a888e, ink: #4a2b35, muted: #765f66, off: #e2dddf, accent: #b92a5e, on: #ffffff },
+        { name: "Chōchin 提灯", about: "Paper lanterns at a festival.", dark: true, s0: #211410, s1: #321e16, s2: #402d24, line: #4f3b31, strong: #7d695d, ink: #ffeeda, muted: #a89788, off: #533f35, accent: #ffad42, on: #211410 },
     ];
     in-out property <int> picked: 0;
     property <Palette> p: self.all[self.picked];
@@ -194,6 +206,7 @@ component RgbSlider inherits Rectangle {
 component SliderRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> readout;
+    in property <length> room: 72px;
     in-out property <float> value;
     in property <float> minimum: 0;
     in property <float> maximum: 100;
@@ -214,8 +227,8 @@ component SliderRow inherits HorizontalLayout {
     }
     Text {
         text: root.readout;
-        width: 84px;
-        font-family: Theme.mono;
+        // Not the number font: it lacks Chinese signs.
+        width: root.room;
         font-size: 13px;
         horizontal-alignment: right;
         vertical-alignment: bottom;
@@ -299,7 +312,7 @@ component ThemeCard inherits Rectangle {
     border-width: root.selected ? 2px : 1px;
     border-color: root.selected ? Theme.accent : (ta.has-hover ? Theme.line-strong : Theme.line);
     accessible-role: button;
-    accessible-label: root.look.name + (root.selected ? ", in use" : "");
+    accessible-label: T.s(root.look.name) + (root.selected ? ", " + T.s("in use") : "");
     accessible-action-default => { root.clicked(); }
     Rectangle {
         x: 4px; y: 4px;
@@ -310,7 +323,7 @@ component ThemeCard inherits Rectangle {
         Rectangle { x: 0; width: 28px; background: root.look.s1; }
         Rectangle { x: 10px; y: 14px; width: 8px; height: 8px; border-radius: 4px; background: root.look.accent; }
         for i in 2: Rectangle { x: 10px; y: 32px + i * 18px; width: 8px; height: 8px; border-radius: 4px; background: root.look.off; }
-        Text { x: 40px; y: 12px; text: root.look.name; color: root.look.ink; font-size: 13px; font-weight: 600; }
+        Text { x: 40px; y: 12px; text: T.s(root.look.name); color: root.look.ink; font-size: 13px; font-weight: 600; }
         Rectangle { x: 40px; y: 40px; width: parent.width - 52px; height: 5px; border-radius: 2.5px; background: root.look.off; }
         Rectangle { x: 40px; y: 40px; width: (parent.width - 52px) * 0.6; height: 5px; border-radius: 2.5px; background: root.look.accent; }
         Rectangle { x: 40px; y: 58px; width: 46px; height: 14px; border-radius: 5px; background: root.look.accent; }
@@ -395,7 +408,7 @@ component Notice inherits Rectangle {
         spacing: 12px;
         Text { text: root.text; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
         Btn { horizontal-stretch: 0; text: root.button; clicked => { root.act(); } }
-        Btn { horizontal-stretch: 0; text: "OK"; clicked => { root.leave(); } }
+        Btn { horizontal-stretch: 0; text: T.s("OK"); clicked => { root.leave(); } }
     }
 }
 
@@ -546,15 +559,15 @@ export component AppWindow inherits Window {
     min-width: 880px;
     min-height: 580px;
     background: Theme.surface-0;
-    default-font-family: "Segoe UI Variable Text";
+    default-font-family: T.font;
     default-font-size: 14px;
     in property <image> app-icon;
 
     // Navigation and service status
     in-out property <int> page: 0;
-    in property <string> svc-text: "Connecting";
+    in property <string> svc-text: T.s("Connecting");
     in property <int> svc-tone: 1; // 0 ok, 1 warn, 2 danger
-    in property <string> svc-sub: "Looking for the service…";
+    in property <string> svc-sub: T.s("Looking for the service…");
     in property <string> error-text;
     in property <bool> starting-service;
     in property <bool> installed;
@@ -661,6 +674,9 @@ export component AppWindow inherits Window {
     callback update-act();
     callback update-news-open();
     callback set-daily(bool);
+    in property <[string]> languages;
+    in property <int> language;
+    callback set-language(int);
     callback problems-copy();
     callback problems-clear();
     callback problems-on(bool);
@@ -744,7 +760,7 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     spacing: 2px;
-                    for name[i] in ["Lighting", "Fans", "Sensors", "Devices", "Settings", "Problems"]: NavItem {
+                    for name[i] in [T.s("Lighting"), T.s("Fans"), T.s("Sensors"), T.s("Devices"), T.s("Settings"), T.s("Problems")]: NavItem {
                         text: name;
                         active: root.page == i;
                         clicked => { root.navigate(i); }
@@ -764,7 +780,7 @@ export component AppWindow inherits Window {
                         }
                         Caption { text: root.svc-sub; }
                         if root.svc-tone == 2 || root.starting-service: Btn {
-                            text: root.starting-service ? "Starting…" : "Start service";
+                            text: root.starting-service ? T.s("Starting…") : T.s("Start service");
                             primary: true;
                             enabled: !root.starting-service;
                             clicked => { root.start-service(); }
@@ -800,13 +816,13 @@ export component AppWindow inherits Window {
 
                 if root.notice-update != "": Notice {
                     text: root.notice-update;
-                    button: "Show";
+                    button: T.s("Show");
                     act => { root.notice-update = ""; root.navigate(4); }
                     leave => { root.notice-update = ""; }
                 }
                 if root.crashed: Notice {
-                    text: "Akari ended without closing the last time it ran. The Problems page has what is known about it.";
-                    button: "Show";
+                    text: T.s("Akari ended without closing the last time it ran. The Problems page has what is known about it.");
+                    button: T.s("Show");
                     act => { root.crash-seen(); root.navigate(5); }
                     leave => { root.crash-seen(); }
                 }
@@ -815,11 +831,11 @@ export component AppWindow inherits Window {
                 if root.page == 0: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Lighting";
-                        subtitle: "One look for everything, or a different one per device. Changes apply instantly.";
+                        title: T.s("Lighting");
+                        subtitle: T.s("One look for everything, or a different one per device. Changes apply instantly.");
                         Switch {
                             horizontal-stretch: 0;
-                            text: "Lights off";
+                            text: T.s("Lights off");
                             checked: root.lights-off;
                             toggled(v) => { root.set-lights-off(v); }
                         }
@@ -852,8 +868,8 @@ export component AppWindow inherits Window {
                             padding: 16px;
                             spacing: 12px;
                             HorizontalLayout {
-                                Label { text: "PROFILES"; horizontal-stretch: 1; }
-                                Caption { text: root.profiles.length > 0 && root.profile-index < 0 ? "The current look isn't saved" : ""; }
+                                Label { text: T.s("PROFILES"); horizontal-stretch: 1; }
+                                Caption { text: root.profiles.length > 0 && root.profile-index < 0 ? T.s("The current look isn't saved") : ""; }
                             }
                             if root.profiles.length > 0: Choices {
                                 items: root.profiles;
@@ -868,50 +884,50 @@ export component AppWindow inherits Window {
                                 TextField {
                                     horizontal-stretch: 1;
                                     text <=> root.profile-name;
-                                    placeholder: "Name for the current look";
+                                    placeholder: T.s("Name for the current look");
                                     accepted(s) => { if (s != "") { root.save-profile(s); } }
                                 }
                                 Btn {
                                     horizontal-stretch: 0;
-                                    text: "Save";
+                                    text: T.s("Save");
                                     primary: true;
                                     enabled: root.profile-name != "";
                                     clicked => { root.save-profile(root.profile-name); }
                                 }
                                 Btn {
                                     horizontal-stretch: 0;
-                                    text: "Delete";
+                                    text: T.s("Delete");
                                     enabled: root.profile-index >= 0;
                                     clicked => { root.delete-profile(root.profiles[root.profile-index]); }
                                 }
                             }
-                            Caption { text: "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon."; }
+                            Caption { text: T.s("A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon."); }
                         }
                     }
                     Panel {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 12px;
-                            Label { text: "APPLIES TO"; }
+                            Label { text: T.s("APPLIES TO"); }
                             Choices {
                                 items: root.targets;
                                 selected: root.target-index;
                                 per-row: 4;
                                 picked(i) => { root.set-target(i); }
                             }
-                            if root.target-index <= 0: Caption { text: "Pick a device to give it a look of its own. Everything else keeps following All devices."; }
+                            if root.target-index <= 0: Caption { text: T.s("Pick a device to give it a look of its own. Everything else keeps following All devices."); }
                             if root.target-index > 0: HorizontalLayout {
                                 spacing: 16px;
                                 Caption { text: root.target-note; horizontal-stretch: 1; vertical-alignment: center; }
                                 Switch {
                                     horizontal-stretch: 0;
-                                    text: "Off";
+                                    text: T.s("Off");
                                     checked: root.target-off;
                                     toggled(v) => { root.set-target-off(v); }
                                 }
                                 Btn {
                                     horizontal-stretch: 0;
-                                    text: "Use the main look";
+                                    text: T.s("Use the main look");
                                     enabled: root.target-own;
                                     clicked => { root.clear-target-look(); }
                                 }
@@ -922,7 +938,7 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 16px;
-                            Label { text: "EFFECT"; }
+                            Label { text: T.s("EFFECT"); }
                             Choices {
                                 items: root.effects;
                                 selected: root.lights-off ? -1 : root.effect-index;
@@ -941,11 +957,11 @@ export component AppWindow inherits Window {
                                 spacing: 16px;
                                 alignment: start;
                                 HorizontalLayout {
-                                    Label { text: "COLORS"; horizontal-stretch: 1; }
-                                    Caption { text: root.uses-color1 || root.target-off ? "" : "This effect makes its own colors"; }
+                                    Label { text: T.s("COLORS"); horizontal-stretch: 1; }
+                                    Caption { text: root.uses-color1 || root.target-off ? "" : T.s("This effect makes its own colors"); }
                                 }
                                 ColorField {
-                                    title: root.thermal ? "Cool color" : "Color";
+                                    title: root.thermal ? T.s("Cool color") : T.s("Color");
                                     editing <=> root.hex1-editing;
                                     opacity: root.uses-color1 ? 1 : 0.4;
                                     value: root.color1;
@@ -958,7 +974,7 @@ export component AppWindow inherits Window {
                                     hue-sat(h, s) => { root.hue-sat(0, h, s); }
                                 }
                                 ColorField {
-                                    title: root.thermal ? "Hot color" : "Second color";
+                                    title: root.thermal ? T.s("Hot color") : T.s("Second color");
                                     editing <=> root.hex2-editing;
                                     opacity: root.uses-color2 ? 1 : 0.4;
                                     value: root.color2;
@@ -978,9 +994,9 @@ export component AppWindow inherits Window {
                                 padding: 16px;
                                 spacing: 16px;
                                 alignment: start;
-                                Label { text: root.thermal ? "TEMPERATURE & BRIGHTNESS" : "MOTION & BRIGHTNESS"; }
+                                Label { text: root.thermal ? T.s("TEMPERATURE & BRIGHTNESS") : T.s("MOTION & BRIGHTNESS"); }
                                 if !root.thermal: SliderRow {
-                                    label: "Speed";
+                                    label: T.s("Speed");
                                     opacity: root.uses-speed ? 1 : 0.4;
                                     readout: root.speed-text;
                                     value <=> root.speed-slider;
@@ -989,7 +1005,7 @@ export component AppWindow inherits Window {
                                 if root.thermal: VerticalLayout {
                                     spacing: 16px;
                                     SliderRow {
-                                        label: "Cool at";
+                                        label: T.s("Cool at");
                                         readout: round(root.thermal-low) + " °C";
                                         minimum: 20;
                                         maximum: 90;
@@ -997,7 +1013,7 @@ export component AppWindow inherits Window {
                                         changed(v) => { root.set-thermal-low(v); }
                                     }
                                     SliderRow {
-                                        label: "Hot at";
+                                        label: T.s("Hot at");
                                         readout: round(root.thermal-high) + " °C";
                                         minimum: 30;
                                         maximum: 105;
@@ -1006,10 +1022,10 @@ export component AppWindow inherits Window {
                                     }
                                     HorizontalLayout {
                                         spacing: 12px;
-                                        Text { text: "Follows"; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 0; }
+                                        Text { text: T.s("Follows"); color: Theme.ink; vertical-alignment: center; horizontal-stretch: 0; }
                                         Segmented {
                                             horizontal-stretch: 1;
-                                            items: ["Hottest of both", "CPU", "GPU"];
+                                            items: [T.s("Hottest of both"), "CPU", "GPU"];
                                             selected: root.thermal-source;
                                             picked(i) => { root.set-thermal-source(i); }
                                         }
@@ -1017,12 +1033,12 @@ export component AppWindow inherits Window {
                                     Caption { text: root.heat-text; }
                                 }
                                 SliderRow {
-                                    label: "Brightness";
+                                    label: T.s("Brightness");
                                     readout: round(root.brightness) + "%";
                                     value <=> root.brightness;
                                     changed(v) => { root.set-brightness(v); }
                                 }
-                                Caption { text: "Frames are only sent when an LED visibly changes, so slow effects cost almost nothing."; }
+                                Caption { text: T.s("Frames are only sent when an LED visibly changes, so slow effects cost almost nothing."); }
                             }
                         }
                     }
@@ -1032,10 +1048,11 @@ export component AppWindow inherits Window {
                 if root.page == 1: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Fans";
-                        subtitle: "Case fans follow whichever of the CPU and GPU curves asks for more.";
+                        title: T.s("Fans");
+                        subtitle: T.s("Case fans follow whichever of the CPU and GPU curves asks for more.");
                         Switch {
-                            text: "Fan control";
+                            horizontal-stretch: 0;
+                            text: T.s("Fan control");
                             checked: root.fans-enabled;
                             toggled(v) => { root.set-fans(v); }
                         }
@@ -1061,25 +1078,25 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 12px;
                                 Segmented {
-                                    items: root.pump-known ? ["CPU curve", "GPU curve", "AIO fans"] : ["CPU curve", "GPU curve"];
+                                    items: root.pump-known ? [T.s("CPU curve"), T.s("GPU curve"), T.s("AIO fans")] : [T.s("CPU curve"), T.s("GPU curve")];
                                     selected: root.curve-tab;
                                     stretch: false;
                                     horizontal-stretch: 1;
                                     picked(i) => { root.set-curve-tab(i); }
                                 }
                                 Btn {
-                                    text: "Reset to default";
+                                    text: T.s("Reset to default");
                                     clicked => { root.curve-reset(); }
                                 }
                                 Btn {
-                                    text: "Save curve";
+                                    text: T.s("Save curve");
                                     primary: true;
                                     enabled: root.curve-dirty;
                                     clicked => { root.curve-save(); }
                                 }
                             }
                             if root.curve-tab == 2: Switch {
-                                text: "Akari controls what is on the AIO_PUMP header";
+                                text: T.s("Akari controls what is on the AIO_PUMP header");
                                 checked: root.pump-enabled;
                                 toggled(v) => { root.set-pump(v); }
                             }
@@ -1135,7 +1152,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         x: parent.width * (root.full-temp - 20) / 80 + 6px;
                                         y: 6px;
-                                        text: "Always 100%";
+                                        text: T.s("Always 100%");
                                         font-size: 11px;
                                         font-weight: 500;
                                         color: Theme.danger;
@@ -1229,10 +1246,10 @@ export component AppWindow inherits Window {
                 if root.page == 2: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Sensors";
-                        subtitle: "Live readings, refreshed every second while this page is open.";
+                        title: T.s("Sensors");
+                        subtitle: T.s("Live readings, refreshed every second while this page is open.");
                         Btn {
-                            text: "Reset min / max";
+                            text: T.s("Reset min / max");
                             clicked => { root.reset-minmax(); }
                         }
                     }
@@ -1244,10 +1261,10 @@ export component AppWindow inherits Window {
                             padding-bottom: 16px;
                             HorizontalLayout {
                                 height: 36px;
-                                Label { text: "SENSOR"; horizontal-stretch: 1; vertical-alignment: center; }
-                                Label { text: "CURRENT"; width: 120px; horizontal-alignment: right; vertical-alignment: center; }
-                                Label { text: "MIN"; width: 100px; horizontal-alignment: right; vertical-alignment: center; }
-                                Label { text: "MAX"; width: 100px; horizontal-alignment: right; vertical-alignment: center; }
+                                Label { text: T.s("SENSOR"); horizontal-stretch: 1; vertical-alignment: center; }
+                                Label { text: T.s("CURRENT"); width: 120px; horizontal-alignment: right; vertical-alignment: center; }
+                                Label { text: T.s("MIN"); width: 100px; horizontal-alignment: right; vertical-alignment: center; }
+                                Label { text: T.s("MAX"); width: 100px; horizontal-alignment: right; vertical-alignment: center; }
                             }
                             Rectangle { height: 1px; background: Theme.line; }
                             if root.sensors-empty != "": Text {
@@ -1309,10 +1326,10 @@ export component AppWindow inherits Window {
                 if root.page == 3: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Devices";
-                        subtitle: "Found by themselves, also when you plug one in later.";
+                        title: T.s("Devices");
+                        subtitle: T.s("Found by themselves, also when you plug one in later.");
                         Btn {
-                            text: "Restart devices";
+                            text: T.s("Restart devices");
                             clicked => { root.restart-devices(); }
                         }
                     }
@@ -1354,37 +1371,40 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 0;
                                         alignment: center;
                                         Btn {
-                                            text: "Customize";
+                                            text: T.s("Customize");
                                             clicked => { root.customize-device(i); }
                                         }
                                     }
-                                    Pill { width: 140px; text: d.trouble == "" ? "Running" : "Not started"; tone: d.trouble == "" ? Theme.ok : Theme.warn; }
+                                    Pill { width: 140px; text: d.trouble == "" ? T.s("Running") : T.s("Not started"); tone: d.trouble == "" ? Theme.ok : Theme.warn; }
                                 }
                             }
                         }
                     }
+                    if root.devices.length > 0: Caption { text: T.s("If a device shows other colors or flickers, close its maker's own program, such as iCUE, Synapse or MSI Center. Two programs at once paint over each other."); }
                     if root.parts.length > 0: Panel {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 16px;
-                            Label { text: "HOW MUCH IS PLUGGED IN"; }
+                            Label { text: T.s("HOW MUCH IS PLUGGED IN"); }
                             for p in root.parts: SliderRow {
                                 label: p.label;
                                 readout: p.readout;
+                                // "3 вентилятора"
+                                room: 112px;
                                 maximum: p.most;
                                 value: p.value;
                                 changed(v) => { root.set-part(p.device, p.index, v); }
                             }
-                            Caption { text: "Strips and fans can't say how long they are. Set each so the last light is lit, and 0 where nothing is plugged in."; }
+                            Caption { text: T.s("Strips and fans can't say how long they are. Set each so the last light is lit, and 0 where nothing is plugged in."); }
                         }
                     }
                     if root.unknown != "": Panel {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 8px;
-                            Label { text: "NOT SUPPORTED YET"; }
+                            Label { text: T.s("NOT SUPPORTED YET"); }
                             Text { text: root.unknown; color: Theme.ink; wrap: word-wrap; }
-                            Caption { text: "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all."; }
+                            Caption { text: T.s("Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all."); }
                         }
                     }
                 }
@@ -1393,14 +1413,14 @@ export component AppWindow inherits Window {
                 if root.page == 4: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Settings";
-                        subtitle: "How Akari looks, the night schedule and performance limits.";
+                        title: T.s("Settings");
+                        subtitle: T.s("How Akari looks, the night schedule and performance limits.");
                     }
                     Panel {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 16px;
-                            Label { text: "THEME"; }
+                            Label { text: T.s("THEME"); }
                             for r in 2: HorizontalLayout {
                                 spacing: 12px;
                                 for c in 5: ThemeCard {
@@ -1413,13 +1433,13 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 16px;
                                 Caption {
-                                    text: Theme.all[Theme.picked].about + (Theme.picked < 2 ? "." : (root.theme-lit ? ". Your lights show it too." : ". Your lights stay as they are unless you let them join in."));
+                                    text: T.s(Theme.all[Theme.picked].about) + (Theme.picked < 2 ? "" : " " + (root.theme-lit ? T.s("Your lights show it too.") : T.s("Your lights stay as they are unless you let them join in.")));
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
                                 }
                                 if Theme.picked >= 2 && !root.theme-lit: Btn {
                                     horizontal-stretch: 0;
-                                    text: "Light the devices to match";
+                                    text: T.s("Light the devices to match");
                                     clicked => { root.light-theme(); }
                                 }
                             }
@@ -1431,10 +1451,10 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             HorizontalLayout {
                                 spacing: 16px;
-                                Label { text: "UPDATES"; horizontal-stretch: 1; vertical-alignment: center; }
+                                Label { text: T.s("UPDATES"); horizontal-stretch: 1; vertical-alignment: center; }
                                 Switch {
                                     horizontal-stretch: 0;
-                                    text: "Look once a day";
+                                    text: T.s("Look once a day");
                                     checked: root.daily;
                                     toggled(v) => { root.set-daily(v); }
                                 }
@@ -1448,10 +1468,10 @@ export component AppWindow inherits Window {
                                     Text { text: "Akari " + root.own-version; font-weight: 600; color: Theme.ink; }
                                     Text { text: root.update-text; color: root.update-bad ? Theme.warn : Theme.ink; wrap: word-wrap; }
                                 }
-                                if root.update-news: Btn { horizontal-stretch: 0; text: "What's new"; clicked => { root.update-news-open(); } }
+                                if root.update-news: Btn { horizontal-stretch: 0; text: T.s("What's new"); clicked => { root.update-news-open(); } }
                                 if root.update-button != "": Btn { horizontal-stretch: 0; text: root.update-button; primary: root.update-primary; clicked => { root.update-act(); } }
                             }
-                            Caption { text: "Akari asks GitHub for its newest version, while this window is open and never in the background. Nothing is downloaded without a click."; }
+                            Caption { text: T.s("Akari asks GitHub for its newest version, while this window is open and never in the background. Nothing is downloaded without a click."); }
                         }
                     }
                     Panel {
@@ -1460,11 +1480,27 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             HorizontalLayout {
                                 spacing: 16px;
-                                Label { text: "NIGHT SCHEDULE"; horizontal-stretch: 1; vertical-alignment: center; }
-                                if root.night-active: Pill { horizontal-stretch: 0; text: "Dimmed now"; tone: Theme.accent; }
+                                Label { text: T.s("LANGUAGE"); }
+                            }
+                            Choices {
+                                per-row: 4;
+                                items: root.languages;
+                                selected: root.language;
+                                picked(i) => { root.set-language(i); }
+                            }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Label { text: T.s("NIGHT SCHEDULE"); horizontal-stretch: 1; vertical-alignment: center; }
+                                if root.night-active: Pill { horizontal-stretch: 0; text: T.s("Dimmed now"); tone: Theme.accent; }
                                 Switch {
                                     horizontal-stretch: 0;
-                                    text: "Dim the lights at night";
+                                    text: T.s("Dim the lights at night");
                                     checked: root.night;
                                     toggled(v) => { root.set-night(v); }
                                 }
@@ -1474,7 +1510,7 @@ export component AppWindow inherits Window {
                                 SliderRow {
                                     horizontal-stretch: 1;
                                     opacity: root.night ? 1 : 0.4;
-                                    label: "From";
+                                    label: T.s("From");
                                     readout: root.night-from-text;
                                     maximum: 1425;
                                     step: 15;
@@ -1484,7 +1520,7 @@ export component AppWindow inherits Window {
                                 SliderRow {
                                     horizontal-stretch: 1;
                                     opacity: root.night ? 1 : 0.4;
-                                    label: "Until";
+                                    label: T.s("Until");
                                     readout: root.night-to-text;
                                     maximum: 1425;
                                     step: 15;
@@ -1494,14 +1530,14 @@ export component AppWindow inherits Window {
                                 SliderRow {
                                     horizontal-stretch: 1;
                                     opacity: root.night ? 1 : 0.4;
-                                    label: "Brightness at night";
-                                    readout: root.night-brightness < 0.5 ? "Off" : round(root.night-brightness) + "%";
+                                    label: T.s("Brightness at night");
+                                    readout: root.night-brightness < 0.5 ? T.s("Off") : round(root.night-brightness) + "%";
                                     step: 5;
                                     value <=> root.night-brightness;
                                     changed(v) => { root.set-night-brightness(v); }
                                 }
                             }
-                            Caption { text: "Between these hours every light runs at this share of its usual brightness, and 0% switches them off. It also works past midnight. The tray menu can switch the schedule on and off."; }
+                            Caption { text: T.s("Between these hours every light runs at this share of its usual brightness, and 0% switches them off. It also works past midnight. The tray menu can switch the schedule on and off."); }
                         }
                     }
                     HorizontalLayout {
@@ -1512,10 +1548,10 @@ export component AppWindow inherits Window {
                                 padding: 16px;
                                 spacing: 16px;
                                 alignment: start;
-                                Label { text: "ANIMATION"; }
+                                Label { text: T.s("ANIMATION"); }
                                 SliderRow {
-                                    label: "Pictures per second, at most";
-                                    readout: round(root.fps) + " fps";
+                                    label: T.s("Pictures per second, at most");
+                                    readout: T.f("{v} fps", round(root.fps));
                                     minimum: 10;
                                     maximum: 60;
                                     step: 5;
@@ -1523,7 +1559,7 @@ export component AppWindow inherits Window {
                                     changed(v) => { root.set-fps(v); }
                                 }
                                 SliderRow {
-                                    label: "Smallest visible change";
+                                    label: T.s("Smallest visible change");
                                     readout: round(root.step);
                                     minimum: 1;
                                     maximum: 10;
@@ -1531,7 +1567,7 @@ export component AppWindow inherits Window {
                                     value <=> root.step;
                                     changed(v) => { root.set-step(v); }
                                 }
-                                Caption { text: "A frame is sent only when some LED would change by at least this much (out of 255)."; }
+                                Caption { text: T.s("A frame is sent only when some LED would change by at least this much (out of 255)."); }
                             }
                         }
                         Panel {
@@ -1540,25 +1576,25 @@ export component AppWindow inherits Window {
                                 padding: 16px;
                                 spacing: 16px;
                                 alignment: start;
-                                Label { text: "ABOUT"; }
+                                Label { text: T.s("ABOUT"); }
                                 for row in [
-                                    { k: "Version", v: root.version },
-                                    { k: "Settings", v: "%APPDATA%\\Akari\\config.json" },
-                                    { k: "Log", v: "%LOCALAPPDATA%\\Akari\\akari.log" },
+                                    { k: T.s("Version"), v: root.version },
+                                    { k: T.s("Settings"), v: "%APPDATA%\\Akari\\config.json" },
+                                    { k: T.s("Log"), v: "%LOCALAPPDATA%\\Akari\\akari.log" },
                                 ]: HorizontalLayout {
                                     spacing: 16px;
-                                    Text { text: row.k; width: 80px; color: Theme.ink-muted; }
+                                    Text { text: row.k; width: 100px; color: Theme.ink-muted; }
                                     Text { text: row.v; font-family: Theme.mono; font-size: 12px; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; }
                                 }
                                 if root.installed: HorizontalLayout {
                                     spacing: 16px;
                                     Switch {
                                         horizontal-stretch: 1;
-                                        text: "Start with Windows";
+                                        text: T.s("Start with Windows");
                                         checked: root.with-windows;
                                         toggled(v) => { root.set-with-windows(v); }
                                     }
-                                    Btn { horizontal-stretch: 0; text: "Change the setup"; clicked => { root.open-setup(); } }
+                                    Btn { horizontal-stretch: 0; text: T.s("Change the setup"); clicked => { root.open-setup(); } }
                                 }
                             }
                         }
@@ -1569,16 +1605,16 @@ export component AppWindow inherits Window {
                 if root.page == 5: VerticalLayout {
                     spacing: 24px;
                     PageHead {
-                        title: "Problems";
-                        subtitle: "What went wrong, where and when, so it is easier to fix.";
+                        title: T.s("Problems");
+                        subtitle: T.s("What went wrong, where and when, so it is easier to fix.");
                         if root.problems-kept: Switch {
                             horizontal-stretch: 0;
-                            text: "Keep a list of problems";
+                            text: T.s("Keep a list of problems");
                             checked: root.problems-keep;
                             toggled(v) => { root.problems-on(v); }
                         }
                     }
-                    Caption { text: "Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list."; }
+                    Caption { text: T.s("Akari never writes down names of devices, files or folders, or anything you typed. The list stays on this PC and is never sent. Entries older than 30 days go. Turning it off also deletes the list."); }
                     if root.problems-note != "": Panel {
                         VerticalLayout { padding: 16px; Text { text: root.problems-note; color: Theme.ink; wrap: word-wrap; } }
                     }
@@ -1586,7 +1622,7 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 16px;
-                            if root.problem-rows.length == 0: Text { text: root.problems-keep ? "The list is empty." : "Recording is off."; color: Theme.ink; }
+                            if root.problem-rows.length == 0: Text { text: root.problems-keep ? T.s("The list is empty.") : T.s("Recording is off."); color: Theme.ink; }
                             for p in root.problem-rows: VerticalLayout {
                                 spacing: 4px;
                                 Caption { text: p.head; }
@@ -1601,11 +1637,11 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             HorizontalLayout {
                                 spacing: 12px;
-                                Label { text: "REPORT"; horizontal-stretch: 1; vertical-alignment: center; }
-                                Btn { horizontal-stretch: 0; text: "Delete all"; clicked => { root.problems-clear(); } }
-                                Btn { horizontal-stretch: 0; text: "Copy report"; primary: true; clicked => { root.problems-copy(); } }
+                                Label { text: T.s("REPORT"); horizontal-stretch: 1; vertical-alignment: center; }
+                                Btn { horizontal-stretch: 0; text: T.s("Delete all"); clicked => { root.problems-clear(); } }
+                                Btn { horizontal-stretch: 0; text: T.s("Copy report"); primary: true; clicked => { root.problems-copy(); } }
                             }
-                            Caption { text: "This is all that gets copied. Paste it wherever you ask for help."; }
+                            Caption { text: T.s("This is all that gets copied. Paste it wherever you ask for help."); }
                             Text { text: root.report; font-family: Theme.mono; font-size: 12px; color: Theme.ink; wrap: word-wrap; }
                         }
                     }

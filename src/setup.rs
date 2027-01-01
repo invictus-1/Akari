@@ -3,6 +3,7 @@
 //! The window runs as the person. One administrator's start of the same file does what needs one and
 //! reports each step; what belongs to the person (starting with Windows, settings) the window does.
 
+use crate::words::tr;
 use crate::service;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -249,15 +250,15 @@ pub const REMOVE_ARGS: &str = "--remove {thread}";
 pub fn explain(code: Option<u32>, mode: Mode) -> &'static str {
     match (code, mode) {
         (Some(DONE), _) => "",
-        (None, _) => "Nothing changed: Windows did not get an administrator's OK.",
-        (Some(STILL_OPEN), _) => "Nothing changed: Akari is still open and didn't close. Exit it beside the clock, then try again.",
-        (Some(FOLDER), _) => "Nothing changed: Akari's folder in Program Files leads somewhere else or can't be read.",
-        (Some(COPY), _) => "Akari could not be copied to Program Files. An antivirus may have stopped it.",
-        (Some(LISTED), _) => "Akari was copied, but Windows did not add it to Installed apps. Try again.",
-        (Some(SERVICE), _) => "Akari is installed, but Windows refused its temperature service. Lights work; fans stay with the mainboard.",
-        (Some(LEFT), _) => "Some of Akari could not be removed. Restart the PC, then try again.",
-        (Some(_), Mode::Install) => "The setup stopped before it was done. An antivirus may have ended it.",
-        (Some(_), Mode::Remove) => "Removing stopped before it was done. An antivirus may have ended it.",
+        (None, _) => tr("Nothing changed: Windows did not get an administrator's OK."),
+        (Some(STILL_OPEN), _) => tr("Nothing changed: Akari is still open and didn't close. Exit it beside the clock, then try again."),
+        (Some(FOLDER), _) => tr("Nothing changed: Akari's folder in Program Files leads somewhere else or can't be read."),
+        (Some(COPY), _) => tr("Akari could not be copied to Program Files. An antivirus may have stopped it."),
+        (Some(LISTED), _) => tr("Akari was copied, but Windows did not add it to Installed apps. Try again."),
+        (Some(SERVICE), _) => tr("Akari is installed, but Windows refused its temperature service. Lights work; fans stay with the mainboard."),
+        (Some(LEFT), _) => tr("Some of Akari could not be removed. Restart the PC, then try again."),
+        (Some(_), Mode::Install) => tr("The setup stopped before it was done. An antivirus may have ended it."),
+        (Some(_), Mode::Remove) => tr("Removing stopped before it was done. An antivirus may have ended it."),
     }
 }
 /// Akari itself is in place.
@@ -523,7 +524,7 @@ fn link(at: &Path, exe: &Path) -> bool {
         let (mut l, mut p, mut ok) = (null_mut(), null_mut(), false);
         if CoCreateInstance(&LINK, null_mut(), CLSCTX_INPROC_SERVER, &ISHELLLINK, &mut l) >= 0 {
             let set = |i, s: &[u16]| std::mem::transmute::<*const c_void, Put>(f(l, i))(l, s.as_ptr()) >= 0;
-            ok = set(20, &wide_path(exe)) && set(7, &wide("All the lights of your PC")) && set(9, &wide_path(exe.parent().unwrap_or(exe)));
+            ok = set(20, &wide_path(exe)) && set(7, &wide(tr("All the lights of your PC"))) && set(9, &wide_path(exe.parent().unwrap_or(exe)));
             let query: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32 = std::mem::transmute(f(l, 0));
             if ok && query(l, &IPERSISTFILE, &mut p) >= 0 {
                 let save: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32 = std::mem::transmute(f(p, 6));

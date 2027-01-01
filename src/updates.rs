@@ -3,6 +3,8 @@
 use crate::{AppWindow, ProblemRow, Tag, TITLE, model, save_prefs, send};
 use akari_core::problem_list::Problem;
 use akari_core::update::{self, Fail, Receipt, Release, Who};
+use akari_core::words::{again, tr};
+use akari_core::{count, fill};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -38,14 +40,14 @@ fn now() -> u64 {
 
 fn why(f: Fail) -> String {
     match f {
-        Fail::Reach => "GitHub couldn't be reached. Is the internet connected?".into(),
-        Fail::Limit => "GitHub gets too many questions from this connection just now. Try again in an hour.".into(),
-        Fail::Http(n) => format!("GitHub answered with error {n}. Try again later."),
-        Fail::Answer => "GitHub's answer couldn't be read. Try again later.".into(),
-        Fail::Sent | Fail::Big | Fail::Unsigned | Fail::NotNewer => "What came isn't Akari's own setup, so it wasn't kept. Nothing was changed.".into(),
-        Fail::NoSetup => "The new version has no setup yet. Try again later.".into(),
-        Fail::Save => "The setup couldn't be saved. Is there room on the drive with Windows?".into(),
-        Fail::Open => "The setup couldn't be opened. An antivirus may have taken it. Look again to download it again.".into(),
+        Fail::Reach => tr("GitHub couldn't be reached. Is the internet connected?").into(),
+        Fail::Limit => tr("GitHub gets too many questions from this connection just now. Try again in an hour.").into(),
+        Fail::Http(n) => fill!("GitHub answered with error {n}. Try again later.", n = n),
+        Fail::Answer => tr("GitHub's answer couldn't be read. Try again later.").into(),
+        Fail::Sent | Fail::Big | Fail::Unsigned | Fail::NotNewer => tr("What came isn't Akari's own setup, so it wasn't kept. Nothing was changed.").into(),
+        Fail::NoSetup => tr("The new version has no setup yet. Try again later.").into(),
+        Fail::Save => tr("The setup couldn't be saved. Is there room on the drive with Windows?").into(),
+        Fail::Open => tr("The setup couldn't be opened. An antivirus may have taken it. Look again to download it again.").into(),
     }
 }
 
@@ -104,7 +106,7 @@ fn behind(ui: &AppWindow, daily: bool, f: impl FnOnce() -> Up + Send + 'static) 
                 up => up,
             };
             if let (true, Up::Newer(r)) = (daily, &up) {
-                ui.set_notice_update(format!("Akari {} is there.", r.version).into());
+                ui.set_notice_update(fill!("Akari {v} is there.", v = r.version).into());
             }
             if let Up::Newer(r) = &up {
                 NEWEST.with(|n| *n.borrow_mut() = r.version.clone());
@@ -142,20 +144,20 @@ fn set(ui: &AppWindow, up: Up) {
     let (text, button, primary) = match &up {
         Up::Idle => (
             match NEWEST.with(|n| n.borrow().clone()) {
-                v if update::parse(&v) > update::parse(WHO.version) => format!("Akari {v} is there. Check again to download it."),
-                _ if LOOKED.with(|l| *l.borrow()) == 0 => "Not looked yet.".into(),
-                _ => "No newer one is known.".into(),
+                v if update::parse(&v) > update::parse(WHO.version) => fill!("Akari {v} is there. Check again to download it.", v = v),
+                _ if LOOKED.with(|l| *l.borrow()) == 0 => tr("Not looked yet.").into(),
+                _ => tr("No newer one is known.").into(),
             },
-            "Check for updates",
+            tr("Check for updates"),
             false,
         ),
-        Up::Asking => ("Looking…".into(), "", false),
-        Up::Fresh => ("This is the newest one.".into(), "Check for updates", false),
-        Up::Newer(r) => (format!("Akari {} is there.", r.version), "Download", true),
-        Up::Loading(r) => (format!("Akari {} is being downloaded and checked…", r.version), "", false),
-        Up::Ready(r, _) => (format!("Akari {} is downloaded, and its signature is right. The setup closes Akari and opens it again.", r.version), "Open the setup", true),
-        Up::Failed(f, None) => (why(*f), "Check for updates", false),
-        Up::Failed(f, Some(_)) => (why(*f), "Look again", true),
+        Up::Asking => (tr("Looking…").into(), "", false),
+        Up::Fresh => (tr("This is the newest one.").into(), tr("Check for updates"), false),
+        Up::Newer(r) => (fill!("Akari {v} is there.", v = r.version), tr("Download"), true),
+        Up::Loading(r) => (fill!("Akari {v} is being downloaded and checked…", v = r.version), "", false),
+        Up::Ready(r, _) => (fill!("Akari {v} is downloaded, and its signature is right. The setup closes Akari and opens it again.", v = r.version), tr("Open the setup"), true),
+        Up::Failed(f, None) => (why(*f), tr("Check for updates"), false),
+        Up::Failed(f, Some(_)) => (why(*f), tr("Look again"), true),
     };
     ui.set_update_text(text.into());
     ui.set_update_button(button.into());
@@ -163,6 +165,12 @@ fn set(ui: &AppWindow, up: Up) {
     ui.set_update_bad(matches!(up, Up::Failed(..)));
     ui.set_update_news(matches!(up, Up::Newer(_) | Up::Loading(_) | Up::Ready(..) | Up::Failed(_, Some(_))));
     UP.with(|u| *u.borrow_mut() = up);
+}
+
+/// The same in another language.
+pub fn speak(ui: &AppWindow) {
+    set(ui, UP.with(|u| u.borrow().clone()));
+    send(json!({ "cmd": "problems" }), Tag::Problems);
 }
 
 /// The one button: what it does is what it says.
@@ -243,7 +251,7 @@ pub fn start(ui: &AppWindow, saved: &Value) {
     ui.on_problems_copy(move || {
         let ui = w.unwrap();
         let ok = copy(&ui.get_report());
-        ui.set_problems_said(if ok { "Copied." } else { "Couldn't copy it. Another program may be using the clipboard. Try again." }.into());
+        ui.set_problems_said(if ok { tr("Copied.") } else { tr("Couldn't copy it. Another program may be using the clipboard. Try again.") }.into());
     });
 }
 
@@ -254,23 +262,23 @@ pub fn problems(ui: &AppWindow, v: &Value) {
     ui.set_problems_keep(v["on"].as_bool().unwrap_or(false));
     ui.set_problems_note(
         match (v["error"].as_str(), kept) {
-            (Some("Akari's helper isn't running."), _) => "The list is with Akari's helper beside the clock, which isn't running.",
-            (Some(_), _) => "The list can't be read just now. Come back in a moment.",
-            (_, false) => "Akari runs as administrator and keeps no list then.",
+            (Some("Akari's helper isn't running."), _) => tr("The list is with Akari's helper beside the clock, which isn't running."),
+            (Some(_), _) => tr("The list can't be read just now. Come back in a moment."),
+            (_, false) => tr("Akari runs as administrator and keeps no list then."),
             _ => "",
         }
         .into(),
     );
-    ui.set_problems_said(if v["failed"] == true { "That didn't work, so nothing has changed. Wait a moment and try again." } else { "" }.into());
+    ui.set_problems_said(if v["failed"] == true { tr("That didn't work, so nothing has changed. Wait a moment and try again.") } else { "" }.into());
     ui.set_report(v["report"].as_str().unwrap_or("").into());
     let s = |p: &Value, k: &str| p[k].as_str().unwrap_or("").to_string();
     let rows = v["list"].as_array().into_iter().flatten().map(|p| {
         let times = p["times"].as_u64().unwrap_or(1);
-        let more = [s(p, "detail"), if times > 1 { format!("{times} times") } else { String::new() }].into_iter().filter(|t| !t.is_empty());
+        let more = [again(&s(p, "detail")), if times > 1 { count!("{n} times", times) } else { String::new() }].into_iter().filter(|t| !t.is_empty());
         ProblemRow {
-            head: std::iter::once(s(p, "when")).chain([s(p, "place")]).chain(more).collect::<Vec<_>>().join(" · ").into(),
-            what: s(p, "what").into(),
-            fix: s(p, "fix").into(),
+            head: std::iter::once(s(p, "when")).chain([again(&s(p, "place"))]).chain(more).collect::<Vec<_>>().join(" · ").into(),
+            what: again(&s(p, "what")).into(),
+            fix: again(&s(p, "fix")).into(),
         }
     });
     ui.set_problem_rows(model(rows.collect()));

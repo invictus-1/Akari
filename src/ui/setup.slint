@@ -1,5 +1,5 @@
 // The setup: three paper lanterns on a rope. They hang dark, and each finished step lights one.
-import { Theme, Btn, Switch, Caption } from "app.slint";
+import { T, Theme, Btn, Switch, Caption } from "app.slint";
 
 component Lantern inherits Rectangle {
     in property <string> letter;
@@ -35,7 +35,7 @@ export component SetupWindow inherits Window {
     title: "Akari Setup";
     width: 680px;
     height: 560px;
-    default-font-family: "Segoe UI Variable Text";
+    default-font-family: T.font;
     default-font-size: 14px;
     background: Theme.surface-0;
     in property <image> dark-paper;
@@ -102,47 +102,47 @@ export component SetupWindow inherits Window {
         padding-top: 18px;
         spacing: 12px;
         Text {
-            text: root.stage == 2 ? (root.removing ? "Akari is gone" : "Akari is ready")
-                : root.stage == 3 ? "That didn't work"
-                : root.stage == 1 ? (root.removing ? "Putting the lights out…" : "Lighting up…")
-                : root.removing ? "Remove Akari?" : "Akari 灯り";
+            text: root.stage == 2 ? (root.removing ? T.s("Akari is gone") : T.s("Akari is ready"))
+                : root.stage == 3 ? T.s("That didn't work")
+                : root.stage == 1 ? (root.removing ? T.s("Putting the lights out…") : T.s("Lighting up…"))
+                : root.removing ? T.s("Remove Akari?") : "Akari 灯り";
             font-size: 24px;
             font-weight: 600;
             color: Theme.ink;
         }
         Text {
             text: root.said != "" ? root.said
-                : root.stage == 2 ? (root.removing ? "Fans are back with the mainboard." : "You find it beside the clock and in the Start menu.")
-                : root.stage == 1 ? "Windows asks once for an administrator."
-                : root.removing ? "Your fans go back to the mainboard, and your lights to what their makers gave them."
-                : root.had ? "Version " + root.version + " takes the place of the one that is there. Your settings stay." : "All the lights of your PC in one place. Version " + root.version + ".";
+                : root.stage == 2 ? (root.removing ? T.s("Fans are back with the mainboard.") : T.s("You find it beside the clock and in the Start menu."))
+                : root.stage == 1 ? T.s("Windows asks once for an administrator.")
+                : root.removing ? T.s("Your fans go back to the mainboard, and your lights to what their makers gave them.")
+                : root.had ? T.f("Version {v} takes the place of the one that is there. Your settings stay.", root.version) : T.f("All the lights of your PC in one place. Version {v}.", root.version);
             color: Theme.ink-muted;
             wrap: word-wrap;
         }
         if root.stage == 0 && !root.removing: VerticalLayout {
             spacing: 10px;
-            Switch { text: "Start with Windows"; checked: root.with-windows; toggled(v) => { root.with-windows = v; } }
-            Switch { text: "Show it on the desktop"; checked: root.desktop; toggled(v) => { root.desktop = v; } }
-            Switch { text: "Temperatures and fans"; checked: root.service; toggled(v) => { root.service = v; } }
+            Switch { text: T.s("Start with Windows"); checked: root.with-windows; toggled(v) => { root.with-windows = v; } }
+            Switch { text: T.s("Show it on the desktop"); checked: root.desktop; toggled(v) => { root.desktop = v; } }
+            Switch { text: T.s("Temperatures and fans"); checked: root.service; toggled(v) => { root.service = v; } }
             HorizontalLayout {
                 padding-left: 52px;
-                Caption { text: "Adds a small Windows service that reads the processor's temperature. It needs the free driver PawnIO, which you install yourself. Lights work without it."; }
+                Caption { text: T.s("Adds a small Windows service that reads the temperature of AMD Ryzen processors. It needs the free driver PawnIO, which you install yourself. Lights work without it."); }
             }
         }
         if root.stage == 0 && root.removing: VerticalLayout {
-            Switch { text: "Forget my settings too"; checked: root.forget; toggled(v) => { root.forget = v; } }
+            Switch { text: T.s("Forget my settings too"); checked: root.forget; toggled(v) => { root.forget = v; } }
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 12px;
             alignment: end;
-            if root.stage != 1: Btn { text: root.stage == 0 ? "Cancel" : "Close"; clicked => { root.leave(); } }
+            if root.stage != 1: Btn { text: root.stage == 0 ? T.s("Cancel") : T.s("Close"); clicked => { root.leave(); } }
             if root.stage == 0 || root.stage == 3: Btn {
                 primary: true;
-                text: root.stage == 3 ? "Try again" : (root.removing ? "Remove" : (root.had ? "Update" : "Install"));
+                text: root.stage == 3 ? T.s("Try again") : (root.removing ? T.s("Remove") : (root.had ? T.s("Update") : T.s("Install")));
                 clicked => { root.go(); }
             }
-            if root.stage == 2 && !root.removing: Btn { primary: true; text: "Open Akari"; clicked => { root.open(); } }
+            if root.stage == 2 && !root.removing: Btn { primary: true; text: T.s("Open Akari"); clicked => { root.open(); } }
         }
     }
 }

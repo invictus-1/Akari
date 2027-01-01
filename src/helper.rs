@@ -9,7 +9,8 @@ use crate::engine::{Engine, StopMode};
 use crate::problem_list::Problem;
 use crate::problems::{self, Detail};
 use crate::sensors::Sensors;
-use crate::{board, fan, trouble};
+use crate::words::{again, tr};
+use crate::{board, fan, fill, trouble};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -168,10 +169,10 @@ fn tray_icon(hwnd: HWND, icon: HICON, op: NOTIFY_ICON_MESSAGE, tip: &str) {
 impl App {
     fn effect_label(&self) -> String {
         if self.cfg.lights_off {
-            return "Lights off".into();
+            return tr("Lights off").into();
         }
         let s = self.cfg.settings();
-        let mut label = s.effect.kind.label().to_string();
+        let mut label = tr(s.effect.kind.label()).to_string();
         if s.effect.kind == Kind::Static {
             label += &format!(" {}", to_hex(s.effect.color));
         }
@@ -179,7 +180,7 @@ impl App {
             label = format!("{p} · {label}");
         }
         if self.night {
-            label += &format!(" · night {:.0}%", self.cfg.night_brightness.clamp(0.0, 100.0));
+            label += &format!(" · {}", fill!("night {p}%", p = format!("{:.0}", self.cfg.night_brightness.clamp(0.0, 100.0))));
         }
         label
     }
@@ -198,7 +199,7 @@ impl App {
     fn fan_line(&self) -> Option<String> {
         let f = self.engine.as_ref()?.fan()?.status();
         let gpu = f.gpu_c.map(|g| format!(" · GPU {g:.0}°C")).unwrap_or_default();
-        Some(format!("CPU {:.0}°C{gpu} · fans {:.0}%", f.cpu_c, f.level_pct))
+        Some(format!("CPU {:.0}°C{gpu} · {}", f.cpu_c, fill!("fans {p}%", p = format!("{:.0}", f.level_pct))))
     }
 
     fn refresh_tip(&self) {
@@ -206,7 +207,7 @@ impl App {
         if let Some(f) = self.fan_line() {
             tip += &format!("\n{f}");
         } else if self.engine.is_none() {
-            tip += &format!("\n{}", self.status);
+            tip += &format!("\n{}", again(&self.status));
         }
         tray_icon(self.hwnd, self.icon, NIM_MODIFY, &tip);
     }
@@ -218,7 +219,7 @@ impl App {
         // Two programs on the same lights only get in each other's way, and with fans it would be
         // worse than that.
         if crate::engine::old_app_runs() {
-            self.status = "Not running: RGB Lighting System is still open. Exit it beside the clock first.".into();
+            self.status = "Not running: RGB Lighting System is still running. Exit it beside the clock first.".into();
             println!("{}", self.status);
             return self.refresh_tip();
         }
@@ -235,7 +236,7 @@ impl App {
             Err(e) => {
                 println!("Engine failed to start: {e}");
                 trouble::note(Problem::NothingStarted, Detail::None);
-                self.status = format!("Not running: {e}");
+                self.status = format!("Not running: {e}"); // key("Not running: {e}")
             }
         }
         self.refresh_tip();
@@ -349,6 +350,7 @@ impl App {
         cfg.pump_curve = curves.pump.iter().map(|&(t, p)| [t, p]).collect();
         let fan_setup_changed = (cfg.fans, cfg.pump_control) != (self.cfg.fans, self.cfg.pump_control);
         self.cfg = cfg;
+        self.cfg.speak();
         if fan_setup_changed {
             let _ = config::save(&self.cfg);
             self.restart_engine();
@@ -377,13 +379,13 @@ impl App {
                 let w = wide(text);
                 AppendMenuW(menu, flags, id, w.as_ptr());
             };
-            let status = self.fan_line().unwrap_or_else(|| self.status.clone());
-            add(m, MF_STRING | MF_DEFAULT, ID_OPEN, "Open Akari");
+            let status = self.fan_line().unwrap_or_else(|| again(&self.status));
+            add(m, MF_STRING | MF_DEFAULT, ID_OPEN, tr("Open Akari"));
             add(m, MF_STRING | MF_GRAYED, 0, &status);
             add(m, MF_SEPARATOR, 0, "");
             let current = self.cfg.settings().effect;
             for (i, k) in Kind::ALL.iter().enumerate() {
-                let mut label = k.label().to_string();
+                let mut label = tr(k.label()).to_string();
                 if *k == Kind::Static {
                     label += &format!(" ({})", to_hex(current.color));
                 }
@@ -395,36 +397,36 @@ impl App {
                 let checked = (current.brightness * 100.0 - b).abs() < 0.5;
                 add(sub, MF_STRING | if checked { MF_CHECKED } else { 0 }, ID_BRIGHTNESS + i, &format!("{b:.0}%"));
             }
-            add(m, MF_POPUP, sub as usize, "Brightness");
+            add(m, MF_POPUP, sub as usize, tr("Brightness"));
             let profiles = CreatePopupMenu();
             let active = self.cfg.active_profile();
             if self.cfg.profiles.is_empty() {
-                add(profiles, MF_STRING | MF_GRAYED, 0, "None saved yet (save one in the app)");
+                add(profiles, MF_STRING | MF_GRAYED, 0, tr("None saved yet (save one in the app)"));
             }
             for (i, p) in self.cfg.profiles.iter().enumerate() {
                 let checked = !self.cfg.lights_off && active == Some(p.name.as_str());
                 // "&" would underline the next letter in a menu.
                 add(profiles, MF_STRING | if checked { MF_CHECKED } else { 0 }, ID_PROFILE + i, &p.name.replace('&', "&&"));
             }
-            add(m, MF_POPUP, profiles as usize, "Profiles");
+            add(m, MF_POPUP, profiles as usize, tr("Profiles"));
             add(m, MF_SEPARATOR, 0, "");
-            add(m, MF_STRING | if self.cfg.lights_off { MF_CHECKED } else { 0 }, ID_LIGHTS_OFF, "Lights off");
-            let night = format!("Night schedule ({}–{}, {:.0}%)", self.cfg.night_from, self.cfg.night_to, self.cfg.night_brightness.clamp(0.0, 100.0));
+            add(m, MF_STRING | if self.cfg.lights_off { MF_CHECKED } else { 0 }, ID_LIGHTS_OFF, tr("Lights off"));
+            let night = fill!("Night schedule ({from}–{to}, {p}%)", from = self.cfg.night_from, to = self.cfg.night_to, p = format!("{:.0}", self.cfg.night_brightness.clamp(0.0, 100.0)));
             add(m, MF_STRING | if self.cfg.night { MF_CHECKED } else { 0 }, ID_NIGHT, &night);
             add(m, MF_SEPARATOR, 0, "");
             let devs = CreatePopupMenu();
             let names = self.engine.as_ref().map(|e| e.devices().to_vec()).unwrap_or_default();
             if names.is_empty() {
-                add(devs, MF_STRING | MF_GRAYED, 0, "None running");
+                add(devs, MF_STRING | MF_GRAYED, 0, tr("None running"));
             }
             for d in &names {
                 add(devs, MF_STRING | MF_GRAYED, 0, d);
             }
-            add(m, MF_POPUP, devs as usize, &format!("Devices ({})", names.len()));
+            add(m, MF_POPUP, devs as usize, &fill!("Devices ({n})", n = names.len()));
             let sens = CreatePopupMenu();
             let readings = self.sensors.as_ref().map(|s| s.read(self.engine.as_ref().and_then(|e| e.fan()).map(|f| &**f))).unwrap_or_default();
             if readings.is_empty() {
-                add(sens, MF_STRING | MF_GRAYED, 0, "No sensors");
+                add(sens, MF_STRING | MF_GRAYED, 0, tr("No sensors"));
             }
             let mut group = String::new();
             for r in &readings {
@@ -433,18 +435,18 @@ impl App {
                         add(sens, MF_SEPARATOR, 0, "");
                     }
                     group = r.group.clone();
-                    add(sens, MF_STRING | MF_GRAYED, 0, &group);
+                    add(sens, MF_STRING | MF_GRAYED, 0, &again(&group));
                 }
                 let v = if r.unit == "rpm" || r.unit == "%" { format!("{:.0}", r.value) } else { format!("{:.1}", r.value) };
-                add(sens, MF_STRING, 0, &format!("    {}\t{v} {}", r.label, r.unit));
+                add(sens, MF_STRING, 0, &format!("    {}\t{v} {}", again(&r.label), r.unit));
             }
-            add(m, MF_POPUP, sens as usize, "Sensors");
-            add(m, MF_STRING, ID_EDIT, "Edit settings…");
-            add(m, MF_STRING, ID_RELOAD, "Reload settings");
-            add(m, MF_STRING, ID_RESTART, "Restart devices");
-            add(m, MF_STRING, ID_LOG, "Open log");
+            add(m, MF_POPUP, sens as usize, tr("Sensors"));
+            add(m, MF_STRING, ID_EDIT, tr("Edit settings…"));
+            add(m, MF_STRING, ID_RELOAD, tr("Reload settings"));
+            add(m, MF_STRING, ID_RESTART, tr("Restart devices"));
+            add(m, MF_STRING, ID_LOG, tr("Open log"));
             add(m, MF_SEPARATOR, 0, "");
-            add(m, MF_STRING, ID_EXIT, "Exit");
+            add(m, MF_STRING, ID_EXIT, tr("Exit"));
             m
         }
     }
@@ -771,11 +773,13 @@ pub fn run() {
         }
 
         let icon = load_icon(hinst);
-        tray_icon(hwnd, icon, NIM_ADD, "Akari — starting…");
+        let cfg = config::load();
+        cfg.speak();
+        tray_icon(hwnd, icon, NIM_ADD, &format!("Akari\n{}", tr("Starting…")));
         let mut app = App {
             hwnd,
             icon,
-            cfg: config::load(),
+            cfg,
             engine: None,
             night: false,
             status: "Starting…".into(),

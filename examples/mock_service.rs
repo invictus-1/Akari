@@ -34,7 +34,16 @@ fn main() {
         let mut error = None;
         let mut rejected = Vec::new();
         match req["cmd"].as_str().unwrap_or("") {
-            "sensors" => return json!({ "readings": [] }),
+            "sensors" => {
+                let t = started.elapsed().as_secs_f32();
+                let r = |group: &str, label: &str, value: f32, unit: &str| json!({ "group": group, "label": label, "value": value, "unit": unit });
+                return json!({ "readings": [
+                    r("CPU", "CPU (Tctl)", 58.0 + 4.0 * (t / 6.0).sin(), "°C"), r("CPU", "CCD 1", 52.5, "°C"),
+                    r("GeForce RTX 5080", "Core", 47.0, "°C"), r("GeForce RTX 5080", "Memory junction", 58.0, "°C"), r("GeForce RTX 5080", "Fan 1", 980.0, "rpm"), r("GeForce RTX 5080", "Load", 23.0, "%"),
+                    r("Motherboard", "CMOS battery", 3.1, "V"), r("Motherboard fans", "CPU_FAN", 890.0, "rpm"), r("Motherboard fans", "Header 2", 760.0, "rpm"),
+                    r("Memory", "DIMM 1", 41.5, "°C"), r("Drives", "NVMe SSD", 44.0, "°C"),
+                ] });
+            }
             "set_config" => {
                 let (merged, bad) = Config::merged(&cfg, &req["config"]);
                 *cfg = merged;
@@ -85,6 +94,12 @@ fn main() {
             },
             "version": env!("CARGO_PKG_VERSION"),
         });
+        // What a page says when something is wrong, for the pictures in every language.
+        if std::env::var_os("AKARI_ODD").is_some() {
+            state["troubles"] = json!({ "Razer Huntsman": "says it has 7 lamps", "Corsair K70": "unplugged" });
+            state["devices"] = json!([DEVICES[0], DEVICES[1], DEVICES[2], "Razer Huntsman", "Corsair K70"]);
+            state["untried"] = json!([DEVICES[2]]);
+        }
         if let Some(e) = error {
             state["error"] = e.into();
         }

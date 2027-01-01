@@ -96,7 +96,12 @@ impl Kind {
         }
     }
 
-    /// The name shown in the app and the tray menu.
+    /// One of the eight that belong to a theme of the window. They keep their Japanese names in every language.
+    pub fn is_theme(self) -> bool {
+        matches!(self, Self::Hotaru | Self::Yoake | Self::Tsukiyo | Self::Momiji | Self::Shinkai | Self::Hanabi | Self::Sakura | Self::Chochin)
+    }
+
+    /// The name shown in the app and the tray menu, in English: `words::tr` knows the others.
     pub fn label(self) -> &'static str {
         match self {
             Self::Static => "Static",

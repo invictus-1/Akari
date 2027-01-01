@@ -5,6 +5,7 @@ use crate::effects::{Effect, Kind, parse_hex, to_hex};
 use crate::engine::Settings;
 use crate::problem_list::Problem;
 use crate::problems::Detail;
+use crate::words;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -60,6 +61,8 @@ pub const MAX_PROFILES: usize = 20;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// "de", "ja" and so on; empty: as Windows.
+    pub language: String,
     /// static | breathing | spectrum | rainbow | gradient | aurora | ripple | ember | comet |
     /// starlight | thermal | hotaru | yoake | tsukiyo | momiji | shinkai | hanabi | sakura | chochin
     pub effect: String,
@@ -110,6 +113,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: String::new(),
             effect: "static".into(),
             color: "#9B30FF".into(),
             color2: "#3B82FF".into(),
@@ -296,6 +300,11 @@ pub fn path() -> PathBuf {
 }
 
 impl Config {
+    /// The chosen language, for everything Akari says from now on.
+    pub fn speak(&self) {
+        words::choose(words::Lang::from_tag(&self.language));
+    }
+
     /// `base` with every field of `patch` that fits applied one at a time, plus the names of the
     /// fields that didn't fit (wrong type). One bad field never costs the others.
     pub fn merged(base: &Config, patch: &serde_json::Value) -> (Config, Vec<String>) {
@@ -319,6 +328,12 @@ impl Config {
         }
         (good, bad)
     }
+}
+
+/// The language that was chosen, for the window and the setup, which don't read or write the rest.
+pub fn speak() {
+    let v = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
+    words::choose(v["language"].as_str().and_then(words::Lang::from_tag));
 }
 
 /// The saved config, or defaults (written out so there's a file to edit). A field of the wrong

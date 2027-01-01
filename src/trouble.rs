@@ -4,6 +4,7 @@
 
 use crate::problem_list::Problem;
 use crate::problems::{self, Detail};
+use crate::words::key;
 use serde_json::{Value, json};
 use std::panic::Location;
 use std::path::Path;
@@ -53,6 +54,8 @@ pub fn note(problem: Problem, detail: impl Into<Detail>) {
     }
 }
 
+/// What `said` gives, for the translators: the window shows it.
+pub const DETAILS: [&str; 4] = [key("Windows error {n}"), key("web answer {n}"), key("files: {n}"), key("page {l}:{c}")];
 /// The detail in the words the list shows it in.
 fn said(d: Detail) -> String {
     match d {

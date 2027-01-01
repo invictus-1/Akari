@@ -14,6 +14,8 @@ mod setup_window;
 #[path = "../updates.rs"]
 mod updates;
 
+use akari_core::words::{self, Lang, again, key, tr};
+use akari_core::{count, fill};
 use akari_core::effects::{Clock, Effect, Kind, parse_hex, to_hex};
 use akari_core::ipc::Client;
 use serde_json::{Value, json};
@@ -33,9 +35,9 @@ const FULL_SPEED_C: [f32; 3] = [90.0, 85.0, 85.0];
 /// Lowest speed each curve may ask for (the service enforces the same).
 const CURVE_FLOOR: [f32; 3] = [20.0, 20.0, akari_core::fan::PUMP_MIN_PCT];
 const CURVE_CAPTIONS: [&str; 3] = [
-    "Case fans. Drag points to shape the curve; double-click to add a point, right-click to remove one. Fans never go below 20%, and run at 100% from 90 °C on the CPU or 85 °C on the GPU, whatever the curve says.",
-    "Case fans, against GPU temperature. Fans follow whichever of the CPU and GPU curves asks for more.",
-    "The AIO's radiator fans (AIO_PUMP header), against CPU temperature. They never go below 30%, run at 100% from 85 °C, and go back to the BIOS's curve on exit, sleep and shutdown. The pump runs at full speed from SATA power.",
+    key("Case fans. Drag points to shape the curve; double-click to add a point, right-click to remove one. Fans never go below 20%, and run at 100% from 90 °C on the CPU or 85 °C on the GPU, whatever the curve says."),
+    key("Case fans, against GPU temperature. Fans follow whichever of the CPU and GPU curves asks for more."),
+    key("The AIO's radiator fans (AIO_PUMP header), against CPU temperature. They never go below 30%, run at 100% from 85 °C, and go back to the BIOS's curve on exit, sleep and shutdown. The pump runs at full speed from SATA power."),
 ];
 
 /// What a reply is for.
@@ -253,6 +255,28 @@ fn strings(v: &[String]) -> ModelRc<slint::SharedString> {
     model(v.iter().map(|s| s.as_str().into()).collect())
 }
 
+/// The pages' own sentences in the person's language.
+fn speak(t: &T) {
+    t.on_find(|k, _| words::again(&k).into());
+    t.on_fill(|k, v, _| words::again(&k).replace("{v}", &v).into());
+    // Chinese, Japanese and Korean share signs that are drawn differently.
+    t.set_font(match words::lang() {
+        Lang::Zh => "Microsoft YaHei UI",
+        Lang::Ja => "Yu Gothic UI",
+        Lang::Ko => "Malgun Gothic",
+        _ => "Segoe UI Variable Text",
+    }.into());
+    t.set_now(words::lang() as i32 + 1);
+}
+
+/// The same for the window, with the lists that come from here.
+fn say_all(ui: &AppWindow) {
+    speak(&ui.global::<T>());
+    ui.set_languages(model(std::iter::once(tr("Like Windows")).chain(Lang::ALL.iter().map(|l| l.name())).map(Into::into).collect()));
+    ui.set_language(words::chosen().map_or(0, |l| l as i32 + 1));
+    ui.set_effects(model(Kind::ALL.iter().map(|k| tr(k.label()).into()).collect()));
+}
+
 /// Pushes everything into the window.
 fn render(ui: &AppWindow) {
     with(|a| {
@@ -261,24 +285,35 @@ fn render(ui: &AppWindow) {
 
         // Status
         if !a.connected {
-            ui.set_svc_text("Not connected".into());
+            ui.set_svc_text(tr("Not connected").into());
             ui.set_svc_tone(2);
-            ui.set_svc_sub(a.error.as_str().into());
+            ui.set_svc_sub(again(&a.error).into());
         } else if a.state["running"].as_bool().unwrap_or(false) {
-            ui.set_svc_text("Running".into());
+            ui.set_svc_text(tr("Running").into());
             ui.set_svc_tone(0);
             let devices = a.state["devices"].as_array().map_or(0, |d| d.len());
-            let fans = a.state["fan"]["level_pct"].as_f64().map(|l| format!(" · fans {l:.0}%")).unwrap_or_default();
-            ui.set_svc_sub(format!("{devices} devices{fans}").into());
+            let fans = a.state["fan"]["level_pct"].as_f64().map(|l| format!("\n{}", fill!("fans {p}%", p = format!("{l:.0}")))).unwrap_or_default();
+            ui.set_svc_sub(format!("{}{fans}", count!("{n} devices", devices)).into());
         } else {
-            ui.set_svc_text("Stopped".into());
+            ui.set_svc_text(tr("Stopped").into());
             ui.set_svc_tone(1);
-            ui.set_svc_sub(a.state["status"].as_str().unwrap_or("").into());
+            ui.set_svc_sub(again(a.state["status"].as_str().unwrap_or("")).into());
         }
-        ui.set_error_text(a.error.as_str().into());
+        ui.set_error_text(again(&a.error).into());
         ui.set_crashed(a.state["crashed"].as_bool().unwrap_or(false));
         if !a.connected || c.is_null() {
             return;
+        }
+        // Chosen in another window or in the file.
+        if Lang::from_tag(c["language"].as_str().unwrap_or("")) != words::chosen() {
+            words::choose(Lang::from_tag(c["language"].as_str().unwrap_or("")));
+            let w = ui.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                let ui = w.unwrap();
+                say_all(&ui);
+                updates::speak(&ui);
+                render(&ui);
+            });
         }
 
         // Lighting: the controls edit the main look, or one device's own look once a device is
@@ -293,7 +328,7 @@ fn render(ui: &AppWindow) {
             // Mid-restart, or unplugged: it stays selectable while it is being edited.
             targets.push(t.clone());
         }
-        let mut names = vec!["All devices".to_string()];
+        let mut names = vec![tr("All devices").to_string()];
         for t in &targets {
             let n = if targets.iter().filter(|o| short(o) == short(t)).count() > 1 { t.as_str() } else { short(t) };
             names.push(if own.contains_key(t) { format!("● {n}") } else { n.to_string() });
@@ -316,9 +351,9 @@ fn render(ui: &AppWindow) {
         ui.set_target_off(off);
         ui.set_target_note(
             if own_look {
-                format!("{who} has a look of its own.")
+                fill!("{who} has a look of its own.", who = who)
             } else {
-                format!("{who} follows All devices. Change anything below to give it a look of its own.")
+                fill!("{who} follows All devices. Change anything below to give it a look of its own.", who = who)
             }
             .into(),
         );
@@ -351,7 +386,7 @@ fn render(ui: &AppWindow) {
         ui.set_uses_color1(!off && kind.colors() >= 1);
         ui.set_uses_color2(!off && kind.colors() >= 2);
         ui.set_uses_speed(!off && !matches!(kind, Kind::Static | Kind::Thermal));
-        ui.set_effect_about(if lights_off { "" } else if off { "This device stays dark." } else { kind.about() }.into());
+        ui.set_effect_about(if lights_off { "" } else if off { tr("This device stays dark.") } else { tr(kind.about()) }.into());
         let speed = look["speed"].as_f64().unwrap_or(1.0) as f32;
         let bright = look["brightness"].as_f64().unwrap_or(100.0) as f32;
         ui.set_speed_slider(slider_from_speed(speed));
@@ -368,32 +403,33 @@ fn render(ui: &AppWindow) {
             _ => 0,
         });
         if thermal {
-            let mut now = format!("Right now: {:.0}% of the way from cool to hot", a.state["heat"].as_f64().unwrap_or(0.0) * 100.0);
+            let mut now = String::new();
             let fan = &a.state["fan"];
             if let Some(cpu) = fan["cpu_c"].as_f64().filter(|t| *t > 0.0) {
-                now += &format!(" (CPU {cpu:.0} °C");
+                now = format!(" CPU {cpu:.0} °C");
                 if let Some(gpu) = fan["gpu_c"].as_f64() {
                     now += &format!(", GPU {gpu:.0} °C");
                 }
-                now += ")";
+                now += ".";
             }
-            ui.set_heat_text((now + ". The lights only update when the temperature moves, so holding steady costs nothing.").into());
+            ui.set_heat_text((fill!("Right now: {p}% of the way from cool to hot.", p = format!("{:.0}", a.state["heat"].as_f64().unwrap_or(0.0) * 100.0)) + &now + " " + tr("The lights only update when the temperature moves, so holding steady costs nothing.")).into());
         }
 
         let e = shown_effect(a, &c);
-        let prefix = if who.is_empty() { "Preview".to_string() } else { format!("Preview · {who}") };
-        let dimmed = if a.state["night_active"].as_bool().unwrap_or(false) { " · dimmed for the night" } else { "" };
+        let prefix = if who.is_empty() { tr("Preview").to_string() } else { format!("{} · {who}", tr("Preview")) };
+        let dimmed = if a.state["night_active"].as_bool().unwrap_or(false) { format!(" · {}", tr("dimmed for the night")) } else { String::new() };
+        let bright = fill!("{p}% brightness", p = format!("{bright:.0}"));
         ui.set_preview_caption(
             if lights_off {
-                "Lights off".to_string()
+                tr("Lights off").to_string()
             } else if off {
-                format!("{prefix} · off")
+                format!("{prefix} · {}", tr("off"))
             } else if kind == Kind::Static {
-                format!("{prefix} · Static {} · {bright:.0}% brightness{dimmed}", to_hex(e.color))
+                format!("{prefix} · {} {} · {bright}{dimmed}", tr(kind.label()), to_hex(e.color))
             } else if thermal {
-                format!("{prefix} · Temperature · {bright:.0}% brightness{dimmed}")
+                format!("{prefix} · {} · {bright}{dimmed}", tr(kind.label()))
             } else {
-                format!("{prefix} · {} · {speed:.2}× speed · {bright:.0}% brightness{dimmed}", kind.label())
+                format!("{prefix} · {} · {} · {bright}{dimmed}", tr(kind.label()), fill!("{v}× speed", v = format!("{speed:.2}")))
             }
             .into(),
         );
@@ -417,9 +453,9 @@ fn render(ui: &AppWindow) {
             if let Some(g) = fan["gpu_c"].as_f64() {
                 temps.push(Tile { label: "GPU".into(), value: format!("{g:.0}").into(), unit: "°C".into() });
             }
-            temps.push(Tile { label: "CASE FANS".into(), value: format!("{:.0}", fan["level_pct"].as_f64().unwrap_or(0.0)).into(), unit: "%".into() });
+            temps.push(Tile { label: tr("CASE FANS").into(), value: format!("{:.0}", fan["level_pct"].as_f64().unwrap_or(0.0)).into(), unit: "%".into() });
             if let Some(p) = fan["pump_pct"].as_f64() {
-                temps.push(Tile { label: "AIO FANS".into(), value: format!("{p:.0}").into(), unit: "%".into() });
+                temps.push(Tile { label: tr("AIO FANS").into(), value: format!("{p:.0}").into(), unit: "%".into() });
             }
             for r in fan["rpms"].as_array().into_iter().flatten() {
                 rpms.push(Tile {
@@ -432,9 +468,9 @@ fn render(ui: &AppWindow) {
         } else {
             ui.set_fan_note(
                 if c["fans"].as_bool().unwrap_or(true) {
-                    "Waiting for the processor's temperature. It needs PawnIO and Akari's temperature service: Settings, \"Change the setup\"."
+                    tr("Waiting for the processor's temperature. It needs PawnIO and Akari's temperature service: Settings, Change the setup. So far only AMD Ryzen processors can be read.")
                 } else {
-                    "Fan control is off: fans follow the motherboard."
+                    tr("Fan control is off: fans follow the motherboard.")
                 }
                 .into(),
             );
@@ -442,11 +478,11 @@ fn render(ui: &AppWindow) {
         for r in &a.readings {
             let label = r["label"].as_str().unwrap_or("");
             if r["unit"] == "rpm" && label.starts_with("AIO_PUMP") {
-                rpms.push(Tile { label: "AIO FANS".into(), value: format!("{:.0}", r["value"].as_f64().unwrap_or(0.0)).into(), unit: "rpm".into() });
+                rpms.push(Tile { label: tr("AIO FANS").into(), value: format!("{:.0}", r["value"].as_f64().unwrap_or(0.0)).into(), unit: "rpm".into() });
             }
             if r["unit"] == "rpm" && r["group"] != "Fans" && label.starts_with("Fan ") {
                 rpms.push(Tile {
-                    label: format!("GPU {}", label.to_uppercase()).into(),
+                    label: format!("GPU {}", again(label).to_uppercase()).into(),
                     value: format!("{:.0}", r["value"].as_f64().unwrap_or(0.0)).into(),
                     unit: "rpm".into(),
                 });
@@ -475,21 +511,21 @@ fn render(ui: &AppWindow) {
         for r in &a.readings {
             let g = r["group"].as_str().unwrap_or("").to_string();
             if g != group {
-                rows.push(SensorRow { group: true, label: g.as_str().into(), current: "".into(), min: "".into(), max: "".into() });
+                rows.push(SensorRow { group: true, label: again(&g).into(), current: "".into(), min: "".into(), max: "".into() });
                 group = g;
             }
             let (label, unit, v) = (r["label"].as_str().unwrap_or(""), r["unit"].as_str().unwrap_or(""), r["value"].as_f64().unwrap_or(0.0));
             let (lo, hi) = a.minmax.get(&format!("{group}|{label}")).copied().unwrap_or((v as f32, v as f32));
             rows.push(SensorRow {
                 group: false,
-                label: label.into(),
+                label: again(label).into(),
                 current: format!("{} {unit}", fmt(v, unit)).into(),
                 min: fmt(lo as f64, unit).into(),
                 max: fmt(hi as f64, unit).into(),
             });
         }
         ui.set_sensors_empty(
-            if rows.is_empty() { "No sensors yet. Processor and memory need PawnIO and Akari's temperature service: Settings, \"Change the setup\"." } else { "" }.into(),
+            if rows.is_empty() { tr("No sensors yet. Processor and memory need PawnIO and Akari's temperature service: Settings, Change the setup.") } else { "" }.into(),
         );
         if a.changed("sensor_rows", &rows) {
             ui.set_sensor_rows(model(rows));
@@ -506,21 +542,21 @@ fn render(ui: &AppWindow) {
                 let own = own.get(d).map_or(String::new(), |look| {
                     let e = effect_of(look, false, 1.0);
                     if e.brightness <= 0.0 {
-                        "Own look: off".to_string()
+                        fill!("Own look: {look}", look = tr("off"))
                     } else if e.kind == Kind::Static {
-                        format!("Own look: Static {}", to_hex(e.color))
+                        fill!("Own look: {look}", look = format!("{} {}", tr(e.kind.label()), to_hex(e.color)))
                     } else {
-                        format!("Own look: {}", e.kind.label())
+                        fill!("Own look: {look}", look = tr(e.kind.label()))
                     }
                 });
                 let untried = a.state["untried"].as_array().is_some_and(|u| u.iter().any(|n| n == d));
-                let detail = if untried && detail.is_empty() { "New: nobody has tried this one with Akari yet" } else { detail };
-                let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| format!("Akari couldn't start it: {why}"));
+                let detail = if untried && detail.is_empty() { tr("New: nobody has tried this one with Akari yet") } else { detail };
+                let trouble = a.state["troubles"][d].as_str().map_or(String::new(), |why| fill!("Akari couldn't start it: {why}", why = again(why)));
                 Device { name: name.into(), detail: detail.into(), own: own.into(), trouble: trouble.into() }
             })
             .collect();
         ui.set_devices_empty(
-            if devices.is_empty() { format!("No devices running. {}", a.state["status"].as_str().unwrap_or("")) } else { String::new() }.into(),
+            if devices.is_empty() { format!("{} {}", tr("No devices running."), again(a.state["status"].as_str().unwrap_or(""))) } else { String::new() }.into(),
         );
         if a.changed("devices", &devices) {
             ui.set_devices(model(devices));
@@ -538,12 +574,12 @@ fn render(ui: &AppWindow) {
                 zones.as_array().into_iter().flatten().enumerate().filter(|(_, z)| z["most"] != z["count"] || z["group"] != 1 || z["name"] != "Board").map(move |(i, z)| {
                     let n = |k: &str| z[k].as_u64().unwrap_or(1).max(1);
                     let lights = set[i].as_u64().or(z["count"].as_u64()).unwrap_or(0).min(n("most"));
-                    let (count, unit) = (lights.div_ceil(n("group")), if n("group") > 1 { "fan" } else { "light" });
+                    let count = lights.div_ceil(n("group"));
                     Part {
                         device: device.into(),
                         index: i as i32,
-                        label: format!("{device}, {}", z["name"].as_str().unwrap_or("")).into(),
-                        readout: format!("{count} {unit}{}", if count == 1 { "" } else { "s" }).into(),
+                        label: format!("{device}, {}", again(z["name"].as_str().unwrap_or(""))).into(),
+                        readout: if n("group") > 1 { count!("{n} fans", count) } else { count!("{n} lights", count) }.into(),
                         value: count as f32,
                         most: (n("most") / n("group")) as f32,
                     }
@@ -586,7 +622,7 @@ fn render_curve(ui: &AppWindow, a: &mut App) {
     // The faint reference line: the GPU curve on the CPU tab, the CPU curve otherwise.
     let other = if a.tab == 0 { 1 } else { 0 };
     ui.set_other_path(curve_path(&a.curves[other], plot).into());
-    ui.set_curve_caption(CURVE_CAPTIONS[a.tab].into());
+    ui.set_curve_caption(tr(CURVE_CAPTIONS[a.tab]).into());
     ui.set_full_temp(FULL_SPEED_C[a.tab]);
     ui.set_drag_index(a.drag.map_or(-1, |i| i as i32));
     ui.set_curve_dirty(a.curves_dirty);
@@ -844,6 +880,7 @@ fn main() -> Result<(), slint::PlatformError> {
         akari_core::service::run();
         return Ok(());
     }
+    akari_core::config::speak();
     if let Some(code) = akari_core::setup::from_args(&args) {
         std::process::exit(code as i32);
     }
@@ -874,8 +911,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     ui.set_app_icon(icon(1.0));
     ui.set_presets(model(PRESETS.iter().map(|h| color(h)).collect()));
-    ui.set_effects(model(Kind::ALL.iter().map(|k| slint::SharedString::from(k.label())).collect()));
-    ui.set_targets(strings(&["All devices".to_string()]));
+    ui.set_targets(strings(&[String::new()]));
+    say_all(&ui);
     let p = std::fs::read_to_string(prefs_path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
     {
         let saved = THEMES.iter().position(|t| p["theme"].as_str() == Some(t));
@@ -904,7 +941,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     _ => client = None,
                 }
             }
-            let reply = reply.unwrap_or_else(|| json!({ "error": "Akari's helper isn't running." }));
+            let reply = reply.unwrap_or_else(|| json!({ "error": key("Akari's helper isn't running.") }));
             let _ = weak.upgrade_in_event_loop(move |ui| on_reply(&ui, tag, reply));
         }
     });
@@ -923,7 +960,7 @@ fn main() -> Result<(), slint::PlatformError> {
             if !ok {
                 let _ = weak.upgrade_in_event_loop(|ui| {
                     ui.set_starting_service(false);
-                    with(|a| a.error = "Akari's helper couldn't be started. Install Akari again to repair it.".into());
+                    with(|a| a.error = key("Akari's helper couldn't be started. Install Akari again to repair it.").into());
                     render(&ui);
                 });
                 return;
@@ -1052,6 +1089,16 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     // Night schedule
+    let w = ui.as_weak();
+    ui.on_set_language(move |i| {
+        let ui = w.unwrap();
+        let l = usize::try_from(i - 1).ok().and_then(|i| Lang::ALL.get(i)).copied();
+        words::choose(l);
+        say_all(&ui);
+        updates::speak(&ui);
+        edit(&ui, json!({ "language": l.map_or("", |l| l.tag()) }));
+        render(&ui);
+    });
     let w = ui.as_weak();
     ui.on_set_night(move |v| edit(&w.unwrap(), json!({ "night": v })));
     let w = ui.as_weak();

@@ -22,3 +22,6 @@ pub mod setup;
 pub mod smbus;
 pub mod trouble;
 pub mod update;
+pub mod words;
+#[cfg(test)]
+mod words_list;

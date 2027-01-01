@@ -1,0 +1,18 @@
+{
+ "{n} devices": [
+  "{n} device",
+  "{n} devices"
+ ],
+ "{n} fans": [
+  "{n} fan",
+  "{n} fans"
+ ],
+ "{n} lights": [
+  "{n} light",
+  "{n} lights"
+ ],
+ "{n} times": [
+  "{n} time",
+  "{n} times"
+ ]
+}
