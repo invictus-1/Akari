@@ -1,0 +1,1494 @@
+// Akari, the native app window. Tokens and components follow the design system:
+// dark first, one accent (blue) for interaction, channel colors only for color controls, numbers
+// in the mono face, no shadows. All data comes from Rust (src/bin/akari.rs); this file only draws.
+
+import { ScrollView } from "std-widgets.slint";
+
+export struct Palette {
+    name: string, about: string, dark: bool,
+    s0: color, s1: color, s2: color, line: color, strong: color, ink: color, muted: color, off: color, accent: color, on: color,
+}
+
+export global Theme {
+    // The order is the one of THEMES in akari.rs. All text on these keeps a contrast of at least 4.5.
+    out property <[Palette]> all: [
+        { name: "Dark", about: "The plain one", dark: true, s0: #0b0d10, s1: #14171c, s2: #1d2128, line: #2a2f38, strong: #5a6270, ink: #e8ebf0, muted: #9aa3b0, off: #262a31, accent: #3b82ff, on: #0b0d10 },
+        { name: "Light", about: "The plain one, bright", dark: false, s0: #f4f5f7, s1: #ffffff, s2: #e9ebef, line: #d3d7de, strong: #8a929e, ink: #12151a, muted: #545c68, off: #c9ced6, accent: #1f5fd6, on: #ffffff },
+        { name: "Hotaru 蛍", about: "Fireflies over dark grass", dark: true, s0: #0c1510, s1: #14211a, s2: #222f27, line: #303e35, strong: #5f6e60, ink: #dff0d8, muted: #8a9988, off: #344238, accent: #e6d24a, on: #0c1510 },
+        { name: "Yoake 夜明け", about: "First light, indigo to gold", dark: true, s0: #1b1a33, s1: #2a2748, s2: #393553, line: #47425d, strong: #797081, ink: #fbe9df, muted: #aca0a7, off: #4b4660, accent: #ff9e6d, on: #1b1a33 },
+        { name: "Tsukiyo 月夜", about: "Moonlight on still water", dark: true, s0: #0e1420, s1: #18202f, s2: #262e3d, line: #343c4b, strong: #636b78, ink: #e3eaf5, muted: #9097a4, off: #38404f, accent: #a9c1ee, on: #0e1420 },
+        { name: "Momiji 紅葉", about: "Maple leaves drifting down", dark: true, s0: #1f1210, s1: #2e1b17, s2: #3c2925, line: #4a3732, strong: #78665e, ink: #f7e5d8, muted: #a5938a, off: #4e3b36, accent: #e4572e, on: #1f1210 },
+        { name: "Shinkai 深海", about: "Glow of the deep sea", dark: true, s0: #06141c, s1: #0c222d, s2: #1a303b, line: #283f48, strong: #576f77, ink: #d3eef0, muted: #829aa0, off: #2c434c, accent: #25c7c0, on: #06141c },
+        { name: "Hanabi 花火", about: "Fireworks, one after another", dark: true, s0: #100d18, s1: #1c1728, s2: #2b2637, line: #3a3546, strong: #686373, ink: #f3ecfb, muted: #948e9e, off: #3e394a, accent: #ff5d8f, on: #100d18 },
+        { name: "Sakura 桜", about: "Petals on a pale morning", dark: false, s0: #fbf1f2, s1: #ffffff, s2: #efe3e5, line: #e6e1e3, strong: #9a888e, ink: #4a2b35, muted: #765f66, off: #e2dddf, accent: #b92a5e, on: #ffffff },
+        { name: "Chōchin 提灯", about: "Paper lanterns at a festival", dark: true, s0: #211410, s1: #321e16, s2: #402d24, line: #4f3b31, strong: #7d695d, ink: #ffeeda, muted: #a89788, off: #533f35, accent: #ffad42, on: #211410 },
+    ];
+    in-out property <int> picked: 0;
+    property <Palette> p: self.all[self.picked];
+    out property <bool> dark: p.dark;
+    out property <color> surface-0: p.s0;
+    out property <color> surface-1: p.s1;
+    out property <color> surface-2: p.s2;
+    out property <color> line: p.line;
+    out property <color> line-strong: p.strong;
+    out property <color> ink: p.ink;
+    out property <color> ink-muted: p.muted;
+    out property <color> led-off: p.off;
+    out property <color> channel-r: dark ? #ff3b4e : #d1202f;
+    out property <color> channel-g: dark ? #2fe07a : #0f8a45;
+    out property <color> channel-b: dark ? #3b82ff : #1f5fd6;
+    out property <color> accent: p.accent;
+    out property <color> on-accent: p.on;
+    out property <color> ok: dark ? #2fe07a : #0f8a45;
+    out property <color> warn: dark ? #ffb020 : #a86400;
+    out property <color> danger: dark ? #ff5d6c : #c21b2b;
+    out property <string> mono: "Cascadia Mono";
+}
+
+export struct Tile { label: string, value: string, unit: string }
+export struct CurvePoint { t: float, p: float }
+export struct SensorRow { group: bool, label: string, current: string, min: string, max: string }
+export struct Device { name: string, detail: string, own: string }
+export struct Part { device: string, index: int, label: string, readout: string, value: float, most: float }
+
+component Label inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: Theme.ink-muted;
+}
+
+export component Caption inherits Text {
+    font-size: 12px;
+    color: Theme.ink-muted;
+    wrap: word-wrap;
+}
+
+component Panel inherits Rectangle {
+    background: Theme.surface-1;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 8px;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    height: 34px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 8px;
+    border-width: 1px;
+    // A primary button that can't be pressed yet drops its fill, so the label stays readable.
+    property <bool> strong: primary && enabled;
+    border-color: strong ? Theme.accent : Theme.line-strong;
+    background: strong ? Theme.accent : (ta.has-hover && enabled ? Theme.surface-2 : transparent);
+    opacity: enabled ? 1 : 0.45;
+    label := Text {
+        text: root.text;
+        font-weight: 500;
+        color: strong ? Theme.on-accent : Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+export component Switch inherits HorizontalLayout {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled(bool);
+    accessible-role: switch;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    spacing: 12px;
+    alignment: start;
+    Rectangle {
+        width: 40px;
+        height: 22px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 11px;
+        border-width: 1px;
+        border-color: root.checked ? Theme.accent : Theme.line-strong;
+        background: root.checked ? Theme.accent : Theme.surface-2;
+        Rectangle {
+            x: root.checked ? 21px : 3px;
+            y: 3px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? Theme.on-accent : Theme.ink-muted;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            // Only asks: `checked` stays bound to the real state, which moves it when the
+            // change goes through. Assigning it here would cut that binding for good.
+            clicked => { root.toggled(!root.checked); }
+        }
+    }
+    Text { text: root.text; vertical-alignment: center; color: Theme.ink; }
+}
+
+// Track + thumb slider. `changed` fires while dragging with the stepped value.
+component RgbSlider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <brush> track: Theme.surface-2;
+    in property <bool> filled: true;
+    callback changed(float);
+    height: 22px;
+    property <float> frac: max(0, min(1, (root.value - root.minimum) / (root.maximum - root.minimum)));
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: root.track;
+    }
+    if root.filled: Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: parent.width * root.frac;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: (parent.width - 16px) * root.frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.ink;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.set-from(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.set-from(self.mouse-x);
+            }
+        }
+    }
+    function set-from(x: length) {
+        root.value = round((root.minimum + max(0, min(1, x / root.width)) * (root.maximum - root.minimum)) / root.step) * root.step;
+        root.changed(root.value);
+    }
+}
+
+component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> readout;
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    callback changed(float);
+    spacing: 12px;
+    VerticalLayout {
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text { text: root.label; color: Theme.ink; }
+        RgbSlider {
+            value <=> root.value;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            changed(v) => { root.changed(v); }
+        }
+    }
+    Text {
+        text: root.readout;
+        width: 84px;
+        font-family: Theme.mono;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: bottom;
+        color: Theme.ink;
+    }
+}
+
+// A Segmented that wraps onto rows: for more choices than fit on one line.
+component Choices inherits Rectangle {
+    in property <[string]> items;
+    in property <int> selected;
+    in property <int> per-row: 5;
+    callback picked(int);
+    property <int> rows: Math.ceil(root.items.length / root.per-row);
+    property <length> cell: (root.width - 4px) / root.per-row;
+    background: Theme.surface-2;
+    border-radius: 8px;
+    height: 4px + root.rows * 34px;
+    for item[i] in root.items: Rectangle {
+        x: 4px + Math.mod(i, root.per-row) * root.cell;
+        y: 4px + Math.floor(i / root.per-row) * 34px;
+        width: root.cell - 4px;
+        height: 30px;
+        border-radius: 4px;
+        background: i == root.selected ? Theme.accent : transparent;
+        Text {
+            width: parent.width - 8px;
+            text: item;
+            overflow: elide;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: i == root.selected ? Theme.on-accent : (ta.has-hover ? Theme.ink : Theme.ink-muted);
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(i); }
+        }
+    }
+}
+
+component Segmented inherits Rectangle {
+    in property <[string]> items;
+    in property <int> selected;
+    in property <bool> stretch: true;
+    callback picked(int);
+    background: Theme.surface-2;
+    border-radius: 8px;
+    height: 38px;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 4px;
+        alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+        for item[i] in root.items: Rectangle {
+            horizontal-stretch: root.stretch ? 1 : 0;
+            min-width: t.preferred-width + 24px;
+            border-radius: 4px;
+            background: i == root.selected ? Theme.accent : transparent;
+            t := Text {
+                text: item;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: i == root.selected ? Theme.on-accent : (ta.has-hover ? Theme.ink : Theme.ink-muted);
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+}
+
+// A theme as a small window in its own colors.
+component ThemeCard inherits Rectangle {
+    in property <Palette> look;
+    in property <bool> selected;
+    callback clicked;
+    height: 92px;
+    border-radius: 10px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : (ta.has-hover ? Theme.line-strong : Theme.line);
+    accessible-role: button;
+    accessible-label: root.look.name + (root.selected ? ", in use" : "");
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 4px; y: 4px;
+        width: parent.width - 8px; height: parent.height - 8px;
+        border-radius: 7px;
+        background: root.look.s0;
+        clip: true;
+        Rectangle { x: 0; width: 28px; background: root.look.s1; }
+        Rectangle { x: 10px; y: 14px; width: 8px; height: 8px; border-radius: 4px; background: root.look.accent; }
+        for i in 2: Rectangle { x: 10px; y: 32px + i * 18px; width: 8px; height: 8px; border-radius: 4px; background: root.look.off; }
+        Text { x: 40px; y: 12px; text: root.look.name; color: root.look.ink; font-size: 13px; font-weight: 600; }
+        Rectangle { x: 40px; y: 40px; width: parent.width - 52px; height: 5px; border-radius: 2.5px; background: root.look.off; }
+        Rectangle { x: 40px; y: 40px; width: (parent.width - 52px) * 0.6; height: 5px; border-radius: 2.5px; background: root.look.accent; }
+        Rectangle { x: 40px; y: 58px; width: 46px; height: 14px; border-radius: 5px; background: root.look.accent; }
+        Rectangle { x: 92px; y: 58px; width: 34px; height: 14px; border-radius: 5px; background: root.look.s2; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: active || ta.has-hover ? Theme.surface-2 : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 12px;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            y: (parent.height - 6px) / 2;
+            border-radius: 3px;
+            background: root.active ? Theme.accent : Theme.led-off;
+        }
+        Text {
+            text: root.text;
+            font-weight: 500;
+            vertical-alignment: center;
+            color: root.active || ta.has-hover ? Theme.ink : Theme.ink-muted;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Pill inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tone;
+    spacing: 6px;
+    alignment: start;
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        y: (parent.height - 8px) / 2;
+        border-radius: 4px;
+        background: root.tone;
+    }
+    Text { text: root.text; font-size: 12px; font-weight: 500; color: root.tone; vertical-alignment: center; }
+}
+
+component PageHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+        Text { text: root.title; font-size: 32px; font-weight: 600; color: Theme.ink; }
+        Text { text: root.subtitle; color: Theme.ink-muted; wrap: word-wrap; }
+    }
+    @children
+}
+
+component TileView inherits Panel {
+    in property <Tile> tile;
+    height: 72px;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 4px;
+        Label { text: root.tile.label; }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text { text: root.tile.value; font-family: Theme.mono; font-size: 24px; color: Theme.ink; vertical-alignment: bottom; }
+            Text { text: root.tile.unit; font-family: Theme.mono; font-size: 13px; color: Theme.ink-muted; vertical-alignment: bottom; }
+        }
+    }
+}
+
+// One color: big swatch, hex field, presets, hue and saturation.
+component ColorField inherits VerticalLayout {
+    in property <string> title;
+    in property <color> value;
+    in-out property <string> hex;
+    in-out property <float> hue;
+    in-out property <float> sat;
+    in property <[color]> presets;
+    in-out property <bool> editing;
+    callback pick(color);
+    callback hex-edited(string);
+    callback hue-sat(float, float);
+    spacing: 8px;
+    Text { text: root.title; color: Theme.ink; }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            background: root.value;
+        }
+        Rectangle {
+            width: 108px;
+            height: 40px;
+            border-radius: 4px;
+            border-width: hex-input.has-focus ? 2px : 1px;
+            border-color: hex-input.has-focus ? Theme.accent : Theme.line-strong;
+            background: Theme.surface-2;
+            hex-input := TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                text <=> root.hex;
+                font-family: Theme.mono;
+                font-size: 13px;
+                color: Theme.ink;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.hex-edited(self.text); }
+                changed has-focus => { root.editing = self.has-focus; }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for c in root.presets: Rectangle {
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: c;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.pick(c); }
+            }
+        }
+    }
+    Rectangle {
+        height: 22px;
+        // The rainbow in six two-stop pieces: the software renderer leaves gaps in one
+        // seven-stop gradient.
+        HorizontalLayout {
+            y: (parent.height - 4px) / 2;
+            height: 4px;
+            Rectangle { background: @linear-gradient(90deg, #ff0000 0%, #ffff00 100%); }
+            Rectangle { background: @linear-gradient(90deg, #ffff00 0%, #00ff00 100%); }
+            Rectangle { background: @linear-gradient(90deg, #00ff00 0%, #00ffff 100%); }
+            Rectangle { background: @linear-gradient(90deg, #00ffff 0%, #0000ff 100%); }
+            Rectangle { background: @linear-gradient(90deg, #0000ff 0%, #ff00ff 100%); }
+            Rectangle { background: @linear-gradient(90deg, #ff00ff 0%, #ff0000 100%); }
+        }
+        RgbSlider {
+            value <=> root.hue;
+            maximum: 360;
+            filled: false;
+            track: transparent;
+            changed(v) => { root.hue-sat(v, root.sat); }
+        }
+    }
+    RgbSlider {
+        value <=> root.sat;
+        maximum: 100;
+        filled: false;
+        track: @linear-gradient(90deg, #ffffff 0%, hsv(root.hue, 1, 1) 100%);
+        changed(v) => { root.hue-sat(root.hue, v); }
+    }
+}
+
+// One line of text to type into, with a hint while it is empty.
+component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback accepted(string);
+    height: 34px;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line-strong;
+    background: Theme.surface-2;
+    if root.text == "": Text {
+        x: 12px;
+        text: root.placeholder;
+        color: Theme.ink-muted;
+    }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.ink;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Akari";
+    preferred-width: 1180px;
+    preferred-height: 780px;
+    min-width: 880px;
+    min-height: 580px;
+    background: Theme.surface-0;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 14px;
+    in property <image> app-icon;
+    icon: app-icon;
+
+    // Navigation and service status
+    in-out property <int> page: 0;
+    in property <string> svc-text: "Connecting";
+    in property <int> svc-tone: 1; // 0 ok, 1 warn, 2 danger
+    in property <string> svc-sub: "Looking for the service…";
+    in property <string> error-text;
+    in property <bool> starting-service;
+    in property <bool> installed;
+    in property <bool> with-windows;
+    callback set-with-windows(bool);
+    callback open-setup();
+
+    // Lighting
+    in property <int> effect-index;
+    in property <[string]> effects;
+    in property <string> effect-about;
+    in property <bool> lights-off;
+    in property <color> color1: #9b30ff;
+    in property <color> color2: #3b82ff;
+    in-out property <string> hex1;
+    in-out property <string> hex2;
+    in-out property <float> hue1;
+    in-out property <float> sat1;
+    in-out property <float> hue2;
+    in-out property <float> sat2;
+    in-out property <bool> hex1-editing;
+    in-out property <bool> hex2-editing;
+    in property <bool> uses-color1;
+    in property <bool> uses-color2;
+    in property <bool> uses-speed;
+    in-out property <float> speed-slider;
+    in property <string> speed-text;
+    in-out property <float> brightness;
+    in property <[Part]> parts;
+    in property <string> unknown;
+    in property <bool> pump-known;
+    in property <[color]> preview;
+    in property <string> preview-caption;
+    in property <[color]> presets;
+    in property <[string]> profiles;
+    in property <int> profile-index: -1;
+    in-out property <string> profile-name;
+    in property <[string]> targets;
+    in property <int> target-index;
+    in property <string> target-note;
+    in property <bool> target-own;
+    in property <bool> target-off;
+    in property <bool> thermal;
+    in-out property <float> thermal-low: 40;
+    in-out property <float> thermal-high: 80;
+    in property <int> thermal-source;
+    in property <string> heat-text;
+
+    // Fans
+    in property <bool> fans-enabled;
+    in property <bool> pump-enabled;
+    in property <string> curve-caption;
+    in property <[Tile]> tiles-temp;
+    in property <[Tile]> tiles-rpm;
+    in property <string> fan-note;
+    in property <int> curve-tab;
+    in property <[CurvePoint]> curve-points;
+    in property <string> curve-path;
+    in property <string> other-path;
+    in property <float> plot-w: 800;
+    in property <float> plot-h: 284;
+    in property <float> full-temp: 90;
+    in property <bool> now-valid;
+    in property <float> now-t;
+    in property <float> now-p;
+    in property <int> drag-index: -1;
+    in property <bool> curve-dirty;
+
+    // Sensors, devices, settings
+    in property <[SensorRow]> sensor-rows;
+    in property <string> sensors-empty;
+    in property <[Device]> devices;
+    in property <string> devices-empty;
+    in-out property <float> fps;
+    in-out property <float> step;
+    in property <string> version;
+    in property <bool> night;
+    in property <bool> night-active;
+    in-out property <float> night-from: 1380;
+    in-out property <float> night-to: 420;
+    in-out property <float> night-brightness: 20;
+    in property <string> night-from-text;
+    in property <string> night-to-text;
+
+    // Turned over by src/repaint.rs when Windows has lost the window's picture (see the veil below).
+    in-out property <bool> repaint;
+
+    callback navigate(int);
+    callback start-service();
+    callback set-effect(int);
+    callback set-lights-off(bool);
+    callback pick-color(int, color);
+    callback hex-edited(int, string);
+    callback hue-sat(int, float, float);
+    callback set-speed(float);
+    callback set-brightness(float);
+    callback set-part(string, int, float);
+    callback set-fans(bool);
+    callback set-pump(bool);
+    callback set-curve-tab(int);
+    callback plot-resized(float, float);
+    callback curve-press(float, float, float, float);
+    callback curve-move(float, float);
+    callback curve-release();
+    callback curve-add(float, float);
+    callback curve-remove(float, float, float, float);
+    callback curve-reset();
+    callback curve-save();
+    callback reset-minmax();
+    callback restart-devices();
+    callback set-fps(float);
+    callback set-step(float);
+    callback set-theme(int);
+    callback light-theme();
+    in property <bool> theme-lit;
+    callback apply-profile(string);
+    callback save-profile(string);
+    callback delete-profile(string);
+    callback set-target(int);
+    callback customize-device(int);
+    callback clear-target-look();
+    callback set-target-off(bool);
+    callback set-thermal-low(float);
+    callback set-thermal-high(float);
+    callback set-thermal-source(int);
+    callback set-night(bool);
+    callback set-night-from(float);
+    callback set-night-to(float);
+    callback set-night-brightness(float);
+
+    // The veil: as large as the window, behind everything, and never to be seen. When it changes,
+    // the whole window counts as changed, so all of it is drawn and sent to the screen again.
+    Rectangle {
+        // Its size changes, not only its color: that counts even where other things hide it.
+        width: root.width + (root.repaint ? 1px : 0px);
+        height: root.height;
+        background: #00000001;
+    }
+
+    HorizontalLayout {
+        // Sidebar
+        Rectangle {
+            width: 220px;
+            background: Theme.surface-1;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.line;
+            }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 24px;
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 4px;
+                    spacing: 12px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 3px;
+                        alignment: start;
+                        Rectangle { width: 8px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Theme.channel-r; }
+                        Rectangle { width: 8px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Theme.channel-g; }
+                        Rectangle { width: 8px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Theme.channel-b; }
+                    }
+                    VerticalLayout {
+                        Text { text: "Akari"; font-weight: 600; font-size: 15px; color: Theme.ink; }
+                        Text { text: "System"; font-size: 12px; color: Theme.ink-muted; }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    for name[i] in ["Lighting", "Fans", "Sensors", "Devices", "Settings"]: NavItem {
+                        text: name;
+                        active: root.page == i;
+                        clicked => { root.navigate(i); }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Rectangle {
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Pill {
+                            text: root.svc-text;
+                            tone: root.svc-tone == 0 ? Theme.ok : (root.svc-tone == 1 ? Theme.warn : Theme.danger);
+                        }
+                        Caption { text: root.svc-sub; }
+                        if root.svc-tone == 2 || root.starting-service: Btn {
+                            text: root.starting-service ? "Starting…" : "Start service";
+                            primary: true;
+                            enabled: !root.starting-service;
+                            clicked => { root.start-service(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pages
+        sv := ScrollView {
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, content.preferred-height);
+            content := VerticalLayout {
+                width: sv.visible-width;
+                padding: 24px;
+                padding-left: 32px;
+                padding-right: 32px;
+                padding-bottom: 40px;
+                spacing: 24px;
+                alignment: start;
+
+                if root.error-text != "": Rectangle {
+                    border-width: 1px;
+                    border-color: Theme.warn;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 12px;
+                        padding-left: 16px;
+                        Text { text: root.error-text; color: Theme.ink; wrap: word-wrap; }
+                    }
+                }
+
+                // ---------- Lighting
+                if root.page == 0: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Lighting";
+                        subtitle: "One look for everything, or a different one per device. Changes apply instantly.";
+                        Switch {
+                            horizontal-stretch: 0;
+                            text: "Lights off";
+                            checked: root.lights-off;
+                            toggled(v) => { root.set-lights-off(v); }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.surface-0;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 8px;
+                        VerticalLayout {
+                            padding: 24px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                height: 14px;
+                                alignment: space-between;
+                                for c in root.preview: Rectangle {
+                                    width: 12px;
+                                    height: 12px;
+                                    border-radius: 6px;
+                                    background: c;
+                                }
+                            }
+                            Caption { text: root.preview-caption; }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                Label { text: "PROFILES"; horizontal-stretch: 1; }
+                                Caption { text: root.profiles.length > 0 && root.profile-index < 0 ? "The current look isn't saved" : ""; }
+                            }
+                            if root.profiles.length > 0: Choices {
+                                items: root.profiles;
+                                selected: root.profile-index;
+                                picked(i) => {
+                                    root.profile-name = root.profiles[i];
+                                    root.apply-profile(root.profiles[i]);
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> root.profile-name;
+                                    placeholder: "Name for the current look";
+                                    accepted(s) => { if (s != "") { root.save-profile(s); } }
+                                }
+                                Btn {
+                                    horizontal-stretch: 0;
+                                    text: "Save";
+                                    primary: true;
+                                    enabled: root.profile-name != "";
+                                    clicked => { root.save-profile(root.profile-name); }
+                                }
+                                Btn {
+                                    horizontal-stretch: 0;
+                                    text: "Delete";
+                                    enabled: root.profile-index >= 0;
+                                    clicked => { root.delete-profile(root.profiles[root.profile-index]); }
+                                }
+                            }
+                            Caption { text: "A profile keeps the whole look: the effect, colors, speed and brightness, and every device's own look. Saving under an existing name replaces it. Switch between them here or from the tray icon."; }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            Label { text: "APPLIES TO"; }
+                            Choices {
+                                items: root.targets;
+                                selected: root.target-index;
+                                per-row: 4;
+                                picked(i) => { root.set-target(i); }
+                            }
+                            if root.target-index <= 0: Caption { text: "Pick a device to give it a look of its own. Everything else keeps following All devices."; }
+                            if root.target-index > 0: HorizontalLayout {
+                                spacing: 16px;
+                                Caption { text: root.target-note; horizontal-stretch: 1; vertical-alignment: center; }
+                                Switch {
+                                    horizontal-stretch: 0;
+                                    text: "Off";
+                                    checked: root.target-off;
+                                    toggled(v) => { root.set-target-off(v); }
+                                }
+                                Btn {
+                                    horizontal-stretch: 0;
+                                    text: "Use the main look";
+                                    enabled: root.target-own;
+                                    clicked => { root.clear-target-look(); }
+                                }
+                            }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            Label { text: "EFFECT"; }
+                            Choices {
+                                items: root.effects;
+                                selected: root.lights-off ? -1 : root.effect-index;
+                                per-row: 6;
+                                picked(i) => { root.set-effect(i); }
+                            }
+                            Caption { text: root.effect-about; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 24px;
+                        Panel {
+                            horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                alignment: start;
+                                HorizontalLayout {
+                                    Label { text: "COLORS"; horizontal-stretch: 1; }
+                                    Caption { text: root.uses-color1 || root.target-off ? "" : "This effect makes its own colors"; }
+                                }
+                                ColorField {
+                                    title: root.thermal ? "Cool color" : "Color";
+                                    editing <=> root.hex1-editing;
+                                    opacity: root.uses-color1 ? 1 : 0.4;
+                                    value: root.color1;
+                                    hex <=> root.hex1;
+                                    hue <=> root.hue1;
+                                    sat <=> root.sat1;
+                                    presets: root.presets;
+                                    pick(c) => { root.pick-color(0, c); }
+                                    hex-edited(s) => { root.hex-edited(0, s); }
+                                    hue-sat(h, s) => { root.hue-sat(0, h, s); }
+                                }
+                                ColorField {
+                                    title: root.thermal ? "Hot color" : "Second color";
+                                    editing <=> root.hex2-editing;
+                                    opacity: root.uses-color2 ? 1 : 0.4;
+                                    value: root.color2;
+                                    hex <=> root.hex2;
+                                    hue <=> root.hue2;
+                                    sat <=> root.sat2;
+                                    presets: root.presets;
+                                    pick(c) => { root.pick-color(1, c); }
+                                    hex-edited(s) => { root.hex-edited(1, s); }
+                                    hue-sat(h, s) => { root.hue-sat(1, h, s); }
+                                }
+                            }
+                        }
+                        Panel {
+                            horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                alignment: start;
+                                Label { text: root.thermal ? "TEMPERATURE & BRIGHTNESS" : "MOTION & BRIGHTNESS"; }
+                                if !root.thermal: SliderRow {
+                                    label: "Speed";
+                                    opacity: root.uses-speed ? 1 : 0.4;
+                                    readout: root.speed-text;
+                                    value <=> root.speed-slider;
+                                    changed(v) => { root.set-speed(v); }
+                                }
+                                if root.thermal: VerticalLayout {
+                                    spacing: 16px;
+                                    SliderRow {
+                                        label: "Cool at";
+                                        readout: round(root.thermal-low) + " °C";
+                                        minimum: 20;
+                                        maximum: 90;
+                                        value <=> root.thermal-low;
+                                        changed(v) => { root.set-thermal-low(v); }
+                                    }
+                                    SliderRow {
+                                        label: "Hot at";
+                                        readout: round(root.thermal-high) + " °C";
+                                        minimum: 30;
+                                        maximum: 105;
+                                        value <=> root.thermal-high;
+                                        changed(v) => { root.set-thermal-high(v); }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { text: "Follows"; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 0; }
+                                        Segmented {
+                                            horizontal-stretch: 1;
+                                            items: ["Hottest of both", "CPU", "GPU"];
+                                            selected: root.thermal-source;
+                                            picked(i) => { root.set-thermal-source(i); }
+                                        }
+                                    }
+                                    Caption { text: root.heat-text; }
+                                }
+                                SliderRow {
+                                    label: "Brightness";
+                                    readout: round(root.brightness) + "%";
+                                    value <=> root.brightness;
+                                    changed(v) => { root.set-brightness(v); }
+                                }
+                                Caption { text: "Frames are only sent when an LED visibly changes, so slow effects cost almost nothing."; }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Fans
+                if root.page == 1: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Fans";
+                        subtitle: "Case fans follow whichever of the CPU and GPU curves asks for more.";
+                        Switch {
+                            text: "Fan control";
+                            checked: root.fans-enabled;
+                            toggled(v) => { root.set-fans(v); }
+                        }
+                    }
+                    if root.fan-note != "": Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            Text { text: root.fan-note; color: Theme.ink; wrap: word-wrap; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        for t in root.tiles-temp: TileView { tile: t; }
+                    }
+                    if root.tiles-rpm.length > 0: HorizontalLayout {
+                        spacing: 12px;
+                        for t in root.tiles-rpm: TileView { tile: t; }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Segmented {
+                                    items: root.pump-known ? ["CPU curve", "GPU curve", "AIO fans"] : ["CPU curve", "GPU curve"];
+                                    selected: root.curve-tab;
+                                    stretch: false;
+                                    horizontal-stretch: 1;
+                                    picked(i) => { root.set-curve-tab(i); }
+                                }
+                                Btn {
+                                    text: "Reset to default";
+                                    clicked => { root.curve-reset(); }
+                                }
+                                Btn {
+                                    text: "Save curve";
+                                    primary: true;
+                                    enabled: root.curve-dirty;
+                                    clicked => { root.curve-save(); }
+                                }
+                            }
+                            if root.curve-tab == 2: Switch {
+                                text: "Akari controls what is on the AIO_PUMP header";
+                                checked: root.pump-enabled;
+                                toggled(v) => { root.set-pump(v); }
+                            }
+                            // Chart: 20–100 °C across, 0–100 % up.
+                            Rectangle {
+                                height: 320px;
+                                // y-axis labels
+                                for i in 6: Text {
+                                    x: 0;
+                                    width: 36px;
+                                    y: plot.y + plot.height * (1 - i / 5) - 8px;
+                                    text: (i * 20) + "%";
+                                    font-family: Theme.mono;
+                                    font-size: 11px;
+                                    color: Theme.ink-muted;
+                                    horizontal-alignment: right;
+                                }
+                                // x-axis labels
+                                for i in 9: Text {
+                                    x: plot.x + plot.width * i / 8 - 16px;
+                                    width: 32px;
+                                    y: plot.y + plot.height + 8px;
+                                    text: (20 + i * 10) + "°";
+                                    font-family: Theme.mono;
+                                    font-size: 11px;
+                                    color: Theme.ink-muted;
+                                    horizontal-alignment: center;
+                                }
+                                plot := Rectangle {
+                                    x: 44px;
+                                    y: 8px;
+                                    width: parent.width - 52px;
+                                    height: parent.height - 36px;
+                                    init => { root.plot-resized(self.width / 1px, self.height / 1px); }
+                                    changed width => { root.plot-resized(self.width / 1px, self.height / 1px); }
+                                    changed height => { root.plot-resized(self.width / 1px, self.height / 1px); }
+                                    for i in 6: Rectangle {
+                                        y: parent.height * (1 - i / 5);
+                                        height: 1px;
+                                        background: Theme.line;
+                                    }
+                                    for i in 9: Rectangle {
+                                        x: parent.width * i / 8;
+                                        width: 1px;
+                                        background: Theme.line;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * (root.full-temp - 20) / 80;
+                                        width: parent.width - self.x;
+                                        background: Theme.danger;
+                                        opacity: 0.12;
+                                    }
+                                    Text {
+                                        x: parent.width * (root.full-temp - 20) / 80 + 6px;
+                                        y: 6px;
+                                        text: "Always 100%";
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                        color: Theme.danger;
+                                    }
+                                    Path {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        viewbox-x: 0;
+                                        viewbox-y: 0;
+                                        viewbox-width: root.plot-w;
+                                        viewbox-height: root.plot-h;
+                                        commands: root.other-path;
+                                        stroke: Theme.line-strong;
+                                        stroke-width: 1.5px;
+                                        fill: transparent;
+                                    }
+                                    Path {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        viewbox-x: 0;
+                                        viewbox-y: 0;
+                                        viewbox-width: root.plot-w;
+                                        viewbox-height: root.plot-h;
+                                        commands: root.curve-path;
+                                        stroke: Theme.accent;
+                                        stroke-width: 2px;
+                                        fill: transparent;
+                                    }
+                                    if root.now-valid: Rectangle {
+                                        x: parent.width * (root.now-t - 20) / 80;
+                                        width: 1px;
+                                        background: Theme.ink;
+                                        opacity: 0.6;
+                                    }
+                                    if root.now-valid: Rectangle {
+                                        x: parent.width * (root.now-t - 20) / 80 - 4px;
+                                        y: parent.height * (1 - root.now-p / 100) - 4px;
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: Theme.ink;
+                                    }
+                                    if root.now-valid: Text {
+                                        x: parent.width * (root.now-t - 20) / 80 + 8px;
+                                        y: parent.height * (1 - root.now-p / 100) - 22px;
+                                        text: round(root.now-t) + "° → " + round(root.now-p) + "%";
+                                        font-family: Theme.mono;
+                                        font-size: 12px;
+                                        color: Theme.ink;
+                                    }
+                                    for pt[i] in root.curve-points: Rectangle {
+                                        x: parent.width * (pt.t - 20) / 80 - 7px;
+                                        y: parent.height * (1 - pt.p / 100) - 7px;
+                                        width: 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        border-width: 2px;
+                                        border-color: Theme.accent;
+                                        background: i == root.drag-index ? Theme.accent : Theme.surface-1;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: root.drag-index >= 0 ? grabbing : crosshair;
+                                        pointer-event(e) => {
+                                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                                root.curve-press(self.mouse-x / self.width, self.mouse-y / self.height, self.width / 1px, self.height / 1px);
+                                            }
+                                            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                                                root.curve-release();
+                                            }
+                                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                                root.curve-remove(self.mouse-x / self.width, self.mouse-y / self.height, self.width / 1px, self.height / 1px);
+                                            }
+                                        }
+                                        moved => {
+                                            if (self.pressed) {
+                                                root.curve-move(self.mouse-x / self.width, self.mouse-y / self.height);
+                                            }
+                                        }
+                                        double-clicked => { root.curve-add(self.mouse-x / self.width, self.mouse-y / self.height); }
+                                    }
+                                }
+                            }
+                            Caption {
+                                text: root.curve-caption;
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Sensors
+                if root.page == 2: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Sensors";
+                        subtitle: "Live readings, refreshed every second while this page is open.";
+                        Btn {
+                            text: "Reset min / max";
+                            clicked => { root.reset-minmax(); }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 8px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-bottom: 16px;
+                            HorizontalLayout {
+                                height: 36px;
+                                Label { text: "SENSOR"; horizontal-stretch: 1; vertical-alignment: center; }
+                                Label { text: "CURRENT"; width: 120px; horizontal-alignment: right; vertical-alignment: center; }
+                                Label { text: "MIN"; width: 100px; horizontal-alignment: right; vertical-alignment: center; }
+                                Label { text: "MAX"; width: 100px; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            if root.sensors-empty != "": Text {
+                                text: root.sensors-empty;
+                                color: Theme.ink-muted;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            for row in root.sensor-rows: Rectangle {
+                                height: row.group ? 44px : 32px;
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
+                                    background: row.group ? Theme.line-strong : Theme.line;
+                                }
+                                HorizontalLayout {
+                                    padding-top: row.group ? 12px : 0;
+                                    Text {
+                                        text: row.label;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        font-weight: row.group ? 600 : 400;
+                                        color: Theme.ink;
+                                    }
+                                    Text {
+                                        text: row.current;
+                                        width: 120px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        font-family: Theme.mono;
+                                        font-size: 13px;
+                                        color: Theme.ink;
+                                    }
+                                    Text {
+                                        text: row.min;
+                                        width: 100px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        font-family: Theme.mono;
+                                        font-size: 13px;
+                                        color: Theme.ink-muted;
+                                    }
+                                    Text {
+                                        text: row.max;
+                                        width: 100px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        font-family: Theme.mono;
+                                        font-size: 13px;
+                                        color: Theme.ink-muted;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Devices
+                if root.page == 3: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Devices";
+                        subtitle: "Found by themselves, also when you plug one in later.";
+                        Btn {
+                            text: "Restart devices";
+                            clicked => { root.restart-devices(); }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            if root.devices-empty != "": Text {
+                                text: root.devices-empty;
+                                color: Theme.ink-muted;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            for d[i] in root.devices: Rectangle {
+                                height: 60px;
+                                if i < root.devices.length - 1: Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
+                                    background: Theme.line;
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Rectangle {
+                                        width: 10px;
+                                        height: 10px;
+                                        y: (parent.height - 10px) / 2;
+                                        border-radius: 5px;
+                                        background: Theme.accent;
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: d.name; color: Theme.ink; }
+                                        Caption { text: d.own == "" ? d.detail : d.detail + "  ·  " + d.own; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 0;
+                                        alignment: center;
+                                        Btn {
+                                            text: "Customize";
+                                            clicked => { root.customize-device(i); }
+                                        }
+                                    }
+                                    Pill { width: 140px; text: "Running"; tone: Theme.ok; }
+                                }
+                            }
+                        }
+                    }
+                    if root.parts.length > 0: Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            Label { text: "HOW MUCH IS PLUGGED IN"; }
+                            for p in root.parts: SliderRow {
+                                label: p.label;
+                                readout: p.readout;
+                                maximum: p.most;
+                                value: p.value;
+                                changed(v) => { root.set-part(p.device, p.index, v); }
+                            }
+                            Caption { text: "Strips and fans can't say how long they are. Set each so the last light is lit, and 0 where nothing is plugged in."; }
+                        }
+                    }
+                    if root.unknown != "": Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Label { text: "NOT SUPPORTED YET"; }
+                            Text { text: root.unknown; color: Theme.ink; wrap: word-wrap; }
+                            Caption { text: "Akari knows the maker but not yet how to talk to these. Some of them may have no lights at all."; }
+                        }
+                    }
+                }
+
+                // ---------- Settings
+                if root.page == 4: VerticalLayout {
+                    spacing: 24px;
+                    PageHead {
+                        title: "Settings";
+                        subtitle: "How Akari looks, the night schedule and performance limits.";
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            Label { text: "THEME"; }
+                            for r in 2: HorizontalLayout {
+                                spacing: 12px;
+                                for c in 5: ThemeCard {
+                                    horizontal-stretch: 1;
+                                    look: Theme.all[r * 5 + c];
+                                    selected: Theme.picked == r * 5 + c;
+                                    clicked => { root.set-theme(r * 5 + c); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Caption {
+                                    text: Theme.all[Theme.picked].about + (Theme.picked < 2 ? "." : (root.theme-lit ? ". Your lights show it too." : ". Your lights stay as they are unless you let them join in."));
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if Theme.picked >= 2 && !root.theme-lit: Btn {
+                                    horizontal-stretch: 0;
+                                    text: "Light the devices to match";
+                                    clicked => { root.light-theme(); }
+                                }
+                            }
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Label { text: "NIGHT SCHEDULE"; horizontal-stretch: 1; vertical-alignment: center; }
+                                if root.night-active: Pill { horizontal-stretch: 0; text: "Dimmed now"; tone: Theme.accent; }
+                                Switch {
+                                    horizontal-stretch: 0;
+                                    text: "Dim the lights at night";
+                                    checked: root.night;
+                                    toggled(v) => { root.set-night(v); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 24px;
+                                SliderRow {
+                                    horizontal-stretch: 1;
+                                    opacity: root.night ? 1 : 0.4;
+                                    label: "From";
+                                    readout: root.night-from-text;
+                                    maximum: 1425;
+                                    step: 15;
+                                    value <=> root.night-from;
+                                    changed(v) => { root.set-night-from(v); }
+                                }
+                                SliderRow {
+                                    horizontal-stretch: 1;
+                                    opacity: root.night ? 1 : 0.4;
+                                    label: "Until";
+                                    readout: root.night-to-text;
+                                    maximum: 1425;
+                                    step: 15;
+                                    value <=> root.night-to;
+                                    changed(v) => { root.set-night-to(v); }
+                                }
+                                SliderRow {
+                                    horizontal-stretch: 1;
+                                    opacity: root.night ? 1 : 0.4;
+                                    label: "Brightness at night";
+                                    readout: root.night-brightness < 0.5 ? "Off" : round(root.night-brightness) + "%";
+                                    step: 5;
+                                    value <=> root.night-brightness;
+                                    changed(v) => { root.set-night-brightness(v); }
+                                }
+                            }
+                            Caption { text: "Between these hours every light runs at this share of its usual brightness, and 0% switches them off. It also works past midnight. The tray menu can switch the schedule on and off."; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 24px;
+                        Panel {
+                            horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                alignment: start;
+                                Label { text: "ANIMATION"; }
+                                SliderRow {
+                                    label: "Pictures per second, at most";
+                                    readout: round(root.fps) + " fps";
+                                    minimum: 10;
+                                    maximum: 60;
+                                    step: 5;
+                                    value <=> root.fps;
+                                    changed(v) => { root.set-fps(v); }
+                                }
+                                SliderRow {
+                                    label: "Smallest visible change";
+                                    readout: round(root.step);
+                                    minimum: 1;
+                                    maximum: 10;
+                                    step: 1;
+                                    value <=> root.step;
+                                    changed(v) => { root.set-step(v); }
+                                }
+                                Caption { text: "A frame is sent only when some LED would change by at least this much (out of 255)."; }
+                            }
+                        }
+                        Panel {
+                            horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                alignment: start;
+                                Label { text: "ABOUT"; }
+                                for row in [
+                                    { k: "Version", v: root.version },
+                                    { k: "Settings", v: "%APPDATA%\\Akari\\config.json" },
+                                    { k: "Log", v: "%LOCALAPPDATA%\\Akari\\akari.log" },
+                                ]: HorizontalLayout {
+                                    spacing: 16px;
+                                    Text { text: row.k; width: 80px; color: Theme.ink-muted; }
+                                    Text { text: row.v; font-family: Theme.mono; font-size: 12px; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; }
+                                }
+                                if root.installed: HorizontalLayout {
+                                    spacing: 16px;
+                                    Switch {
+                                        horizontal-stretch: 1;
+                                        text: "Start with Windows";
+                                        checked: root.with-windows;
+                                        toggled(v) => { root.set-with-windows(v); }
+                                    }
+                                    Btn { horizontal-stretch: 0; text: "Change the setup"; clicked => { root.open-setup(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

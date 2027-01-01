@@ -1,0 +1,513 @@
+//! One worker for each device, shared by the command line and the helper beside the clock.
+//!
+//! A worker parks between frames (no polling), wakes for its next frame, a keepalive, a settings
+//! change or a stop, and sends a frame only when some light would visibly change. Settings apply
+//! live: no device restarts.
+
+use crate::effects::{Clock, Effect, Kind};
+use crate::fan::{self, FanShared};
+use crate::lights::{self, Color, Light, Zone, known};
+use anyhow::Result;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{JoinHandle, Thread};
+use std::time::{Duration, Instant};
+
+/// How often a picture is sent again so devices that fall back to their own effects stay put.
+pub const KEEPALIVE: Duration = Duration::from_secs(2);
+/// A device that refuses this many pictures in a row counts as unplugged.
+const LOST_AFTER: u32 = 30;
+/// How long between two tries while a device refuses.
+const TRY_AGAIN: Duration = Duration::from_millis(100);
+
+/// What the devices show and how often they may update. Changes apply live via `Engine::apply`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// What every device shows, unless it has a look of its own.
+    pub effect: Effect,
+    /// Devices with a look of their own, by name.
+    pub overrides: BTreeMap<String, Effect>,
+    /// The temperature effect's range and source.
+    pub thermal: Thermal,
+    /// Frame cap for USB devices while animating.
+    pub fps: f32,
+    /// Pacing threshold: a frame is sent only when some LED would change by at least this much (0–255).
+    pub step: u8,
+    /// How many lights are on each part of a device, by name, where the person has said so.
+    pub zones: BTreeMap<String, Vec<usize>>,
+}
+
+/// What the temperature effect follows: the first color at `low` °C, the second at `high` °C.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thermal {
+    pub low: f32,
+    pub high: f32,
+    pub source: HeatSource,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HeatSource {
+    Cpu,
+    Gpu,
+    Hottest,
+}
+
+/// How often the temperature effect reads the temperature.
+const HEAT_READ: Duration = Duration::from_secs(1);
+/// How often the heat value steps while it is moving, and how fast it follows (seconds).
+const HEAT_TICK: Duration = Duration::from_millis(33);
+const HEAT_TAU: f32 = 3.0;
+
+struct Shared {
+    settings: Mutex<Settings>,
+    /// Effect time, shared by every device so they stay in step.
+    clock: Mutex<Clock>,
+    version: AtomicU64,
+    stop: AtomicBool,
+    /// How the engine is stopping (a StopMode as u8).
+    stop_mode: std::sync::atomic::AtomicU8,
+    initializing: AtomicBool,
+    threads: Mutex<Vec<Thread>>,
+    fine_timer: Mutex<bool>,
+    /// The parts of each device whose size can be set, by the device's name.
+    zones: Mutex<BTreeMap<String, Vec<Zone>>>,
+    /// Counts up each time the heat value (see `effects::heat`) has moved.
+    heat_version: AtomicU64,
+    /// Devices whose worker is (still) running.
+    live: AtomicUsize,
+    /// A device stopped answering.
+    lost: AtomicBool,
+    /// A device couldn't be started (often: not awake yet right after a resume).
+    init_failed: AtomicBool,
+}
+
+fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    fn wake_all(&self) {
+        for t in held(&self.threads).iter() {
+            t.unpark();
+        }
+    }
+
+    /// Sleeps round up to the 15.6 ms system tick. Ask for 1 ms while devices start and while
+    /// something moves. On Windows 11 this applies to this program only. Decided under the timer's
+    /// lock, so two callers can't apply stale answers.
+    fn refresh_fine_timer(&self) {
+        let mut cur = held(&self.fine_timer);
+        let moving = || {
+            let s = held(&self.settings);
+            self.live.load(Ordering::SeqCst) > 0 && (s.effect.timed() || s.overrides.values().any(|e| e.timed()))
+        };
+        let on = !self.stop.load(Ordering::SeqCst) && (self.initializing.load(Ordering::SeqCst) || moving());
+        if *cur != on {
+            unsafe {
+                if on {
+                    windows_sys::Win32::Media::timeBeginPeriod(1);
+                } else {
+                    windows_sys::Win32::Media::timeEndPeriod(1);
+                }
+            }
+            *cur = on;
+        }
+    }
+}
+
+/// What devices are left showing when the engine stops.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StopMode {
+    /// Exit, restart or update: lights keep their color and fans hold their speed, so nothing flickers or ramps in between.
+    Leave = 0,
+    /// Like Leave, but fans go back to the motherboard header (`fans_on_exit: "motherboard"`).
+    LeaveFansToBoard = 1,
+    /// The PC is going to sleep: lights dark.
+    Sleep = 2,
+    /// Windows is shutting down: lights dark.
+    PowerOff = 3,
+}
+
+/// A device that is there, and how to start it.
+pub struct Job {
+    pub name: String,
+    pub open: Box<dyn FnOnce() -> Result<Box<dyn Light>, String> + Send>,
+}
+
+pub struct Engine {
+    shared: Arc<Shared>,
+    workers: Vec<JoinHandle<()>>,
+    fan: Option<Arc<FanShared>>,
+    fan_stop: Arc<AtomicBool>,
+    devices: Vec<String>,
+    unknown: Vec<String>,
+    started: Instant,
+    cpu_start: f64,
+    /// What was plugged in at the start.
+    present: Vec<known::Found>,
+}
+
+/// What is plugged in: the devices we drive and the names of those we only recognise.
+pub fn look() -> Result<(hidapi::HidApi, Vec<known::Found>, Vec<String>)> {
+    let api = hidapi::HidApi::new()?;
+    let (found, unknown) = known::sort(&known::look(&api));
+    Ok((api, found, unknown))
+}
+
+/// Whether the app Akari grew out of is running. Two programs on the same lights and fans must not be.
+pub fn old_app_runs() -> bool {
+    let class: Vec<u16> = "RGBLightingSystemTray\0".encode_utf16().collect();
+    !unsafe { windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(class.as_ptr(), std::ptr::null()) }.is_null()
+}
+
+/// How to start a real device. This is the only place where one is opened.
+fn real(found: &known::Found) -> Job {
+    let f = found.clone();
+    let open = move || {
+        let dev = hidapi::HidApi::new().and_then(|api| api.open_path(&f.seen.path)).map_err(|e| e.to_string())?;
+        let mut about = vec![0; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
+        let n = dev.get_report_descriptor(&mut about).unwrap_or(0);
+        about.truncate(n);
+        known::open(&f, Box::new(dev), &about)
+    };
+    Job { name: found.name.clone(), open: Box::new(open) }
+}
+
+impl Engine {
+    /// Finds the devices and starts a worker for each, and fan control when `fans` is given and the
+    /// processor's temperature can be read. `filter` keeps only devices whose name contains it.
+    pub fn start(settings: Settings, filter: Option<&str>, fans: Option<&fan::Curves>, pump_control: bool) -> Result<Self> {
+        if old_app_runs() {
+            anyhow::bail!("RGB Lighting System is still running. Exit it beside the clock first.");
+        }
+        let (_, present, unknown) = look()?;
+        let jobs = present.iter().filter(|f| filter.is_none_or(|w| f.name.to_lowercase().contains(w))).map(real).collect();
+        let fan_stop = Arc::new(AtomicBool::new(false));
+        let fan = fans.and_then(|c| fan::start(fan_stop.clone(), c, pump_control));
+        let mut me = Self::with(settings, jobs, fan)?;
+        (me.fan_stop, me.present, me.unknown) = (fan_stop, present, unknown);
+        Ok(me)
+    }
+
+    /// The same with these devices, whatever they are.
+    pub fn with(settings: Settings, jobs: Vec<Job>, fan: Option<Arc<FanShared>>) -> Result<Self> {
+        let shared = Arc::new(Shared {
+            clock: Mutex::new(Clock::new(settings.effect.speed)),
+            settings: Mutex::new(settings),
+            version: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+            stop_mode: std::sync::atomic::AtomicU8::new(StopMode::Leave as u8),
+            initializing: AtomicBool::new(true),
+            threads: Mutex::new(vec![]),
+            fine_timer: Mutex::new(false),
+            zones: Mutex::new(BTreeMap::new()),
+            heat_version: AtomicU64::new(0),
+            live: AtomicUsize::new(jobs.len()),
+            lost: AtomicBool::new(false),
+            init_failed: AtomicBool::new(false),
+        });
+        shared.refresh_fine_timer();
+        let (started, cpu_start) = (Instant::now(), process_cpu_seconds());
+        let devices: Vec<String> = jobs.iter().map(|j| j.name.clone()).collect();
+        let starting = Arc::new(AtomicUsize::new(jobs.len()));
+        let mut workers = vec![];
+        for job in jobs {
+            let (s, n, f) = (shared.clone(), starting.clone(), fan.clone());
+            workers.push(std::thread::Builder::new().name(job.name.clone()).spawn(move || {
+                let name = job.name.clone();
+                // One broken driver must not take the others, or the fans, with it.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker(job, &s, &n, f.as_deref()))).is_err() {
+                    eprintln!("[{name}] stopped by a fault of ours");
+                }
+                s.live.fetch_sub(1, Ordering::SeqCst);
+                s.refresh_fine_timer();
+            })?);
+        }
+        if workers.is_empty() {
+            shared.initializing.store(false, Ordering::SeqCst);
+            shared.refresh_fine_timer();
+        }
+        let (s, f) = (shared.clone(), fan.clone());
+        workers.push(std::thread::Builder::new().name("heat".into()).spawn(move || heat_thread(s, f))?);
+        Ok(Self { shared, workers, fan, fan_stop: Arc::default(), devices, unknown: vec![], started, cpu_start, present: vec![] })
+    }
+
+    /// A device has refused everything for a while (unplugged, or its hub went away). The worker
+    /// keeps trying, but a replugged device needs a fresh start to be opened again.
+    pub fn lost_device(&self) -> bool {
+        self.shared.lost.load(Ordering::SeqCst)
+    }
+
+    /// A device couldn't be started.
+    pub fn init_failed(&self) -> bool {
+        self.shared.init_failed.load(Ordering::SeqCst)
+    }
+
+    /// Whether other devices of ours are plugged in now than at the start.
+    pub fn usb_changed(&self) -> bool {
+        look().is_ok_and(|(_, now, _)| now != self.present)
+    }
+
+    pub fn settings(&self) -> Settings {
+        held(&self.shared.settings).clone()
+    }
+
+    /// Applies new settings to every device at once. Unchanged settings do nothing.
+    pub fn apply(&self, settings: Settings) {
+        {
+            let mut current = held(&self.shared.settings);
+            if *current == settings {
+                return;
+            }
+            held(&self.shared.clock).set_speed(settings.effect.speed);
+            *current = settings;
+        }
+        self.shared.version.fetch_add(1, Ordering::SeqCst);
+        self.shared.refresh_fine_timer();
+        self.shared.wake_all();
+    }
+
+    pub fn fan(&self) -> Option<&Arc<FanShared>> {
+        self.fan.as_ref()
+    }
+
+    pub fn devices(&self) -> &[String] {
+        &self.devices
+    }
+
+    /// Devices of makers we know that we can't drive yet.
+    pub fn unknown(&self) -> &[String] {
+        &self.unknown
+    }
+
+    /// The parts of each device whose size can be set.
+    pub fn zones(&self) -> BTreeMap<String, Vec<Zone>> {
+        held(&self.shared.zones).clone()
+    }
+
+    /// Stops every worker, then fan control. What the devices are left showing depends on `mode`.
+    /// Returns (CPU seconds, wall seconds) used since start.
+    pub fn stop(self, mode: StopMode) -> (f64, f64) {
+        self.shared.stop_mode.store(mode as u8, Ordering::SeqCst);
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.shared.wake_all();
+        for w in self.workers {
+            let _ = w.join();
+        }
+        self.fan_stop.store(true, Ordering::SeqCst);
+        // Restarts and updates keep the pump at its speed; exit, sleep and shutdown give it back.
+        if let Some(f) = &self.fan {
+            f.finish(mode != StopMode::Leave);
+        }
+        self.shared.refresh_fine_timer();
+        (process_cpu_seconds() - self.cpu_start, self.started.elapsed().as_secs_f64())
+    }
+}
+
+/// The largest difference any light shows between two pictures.
+fn change(a: &[Color], b: &[Color]) -> u8 {
+    if a.len() != b.len() {
+        return u8::MAX;
+    }
+    a.iter().zip(b).flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i]))).max().unwrap_or(0)
+}
+
+/// Starts one device and shows the effect on it until told to stop.
+fn worker(job: Job, shared: &Shared, starting: &AtomicUsize, fan: Option<&FanShared>) {
+    // Counts this worker as started however that goes, so the fine timer is given back.
+    struct Started<'a>(&'a Shared, &'a AtomicUsize);
+    impl Drop for Started<'_> {
+        fn drop(&mut self) {
+            if self.1.fetch_sub(1, Ordering::SeqCst) == 1 {
+                self.0.initializing.store(false, Ordering::SeqCst);
+                self.0.refresh_fine_timer();
+            }
+        }
+    }
+    let started = Started(shared, starting);
+    held(&shared.threads).push(std::thread::current());
+    let name = job.name;
+    let t = Instant::now();
+    let mut light = match (job.open)() {
+        Ok(l) => l,
+        Err(e) => {
+            shared.init_failed.store(true, Ordering::SeqCst);
+            return eprintln!("[{name}] couldn't be started: {e}");
+        }
+    };
+    println!("[{name}] ready in {:?}", t.elapsed());
+    drop(started);
+
+    let (mut effect, mut spots) = (held(&shared.settings).effect.clone(), light.spots());
+    let (mut version, mut period, mut step) = (u64::MAX, KEEPALIVE, 1u8);
+    // A device with a look of its own keeps its own effect time, at that look's speed.
+    let mut own_clock: Option<Clock> = None;
+    let mut heat_seen = u64::MAX;
+    let (mut shown, mut shown_at): (Option<Vec<Color>>, Instant) = (None, Instant::now());
+    let (mut next, mut refused) = (Instant::now(), 0u32);
+    while !shared.stop.load(Ordering::SeqCst) {
+        let v = shared.version.load(Ordering::SeqCst);
+        if v != version {
+            let s = held(&shared.settings).clone();
+            let own = s.overrides.get(&name);
+            own_clock = own.map(|e| {
+                let mut c = own_clock.take().unwrap_or_else(|| Clock::new(e.speed));
+                c.set_speed(e.speed);
+                c
+            });
+            effect = own.unwrap_or(&s.effect).clone();
+            period = if effect.timed() { Duration::from_secs_f32(1.0 / s.fps.clamp(1.0, 240.0)) } else { KEEPALIVE };
+            step = s.step.max(1);
+            if let Some(counts) = s.zones.get(&name) {
+                lights::set_counts(&mut *light, counts);
+            }
+            held(&shared.zones).insert(name.clone(), light.zones().to_vec());
+            spots = light.spots();
+            (shown, version, next) = (None, v, Instant::now());
+        }
+        // The temperature effect is due when the heat value has moved.
+        let heat = shared.heat_version.load(Ordering::SeqCst);
+        if effect.kind == Kind::Thermal && heat != heat_seen {
+            next = Instant::now();
+        }
+        heat_seen = heat;
+        let now = Instant::now();
+        // Fans are looked after in between, at least once a second.
+        if let Some(f) = fan
+            && let Err(e) = light.fans(f.level() * 100.0)
+        {
+            eprintln!("[{name}] fan speed not taken: {e}");
+        }
+        if now < next {
+            let nap = next - now;
+            std::thread::park_timeout(if fan.is_some() { nap.min(Duration::from_secs(1)) } else { nap });
+            continue;
+        }
+        next = (next + period).max(now);
+        let t = own_clock.as_ref().map_or_else(|| held(&shared.clock).now(), |c| c.now());
+        let picture: Vec<Color> = spots.iter().map(|&(u, v)| effect.sample(u, v, t)).collect();
+        let due = shown_at.elapsed() >= KEEPALIVE || shown.as_ref().is_none_or(|s| change(s, &picture) >= step);
+        if !due {
+            continue;
+        }
+        if !light.ready() {
+            next = now + Duration::from_millis(5);
+            continue;
+        }
+        match light.show(&picture) {
+            Ok(()) => {
+                if refused > 0 {
+                    println!("[{name}] answers again after {refused} tries");
+                }
+                (shown, shown_at, refused) = (Some(picture), Instant::now(), 0);
+            }
+            Err(e) => {
+                refused += 1;
+                if refused == 1 {
+                    eprintln!("[{name}] didn't take the picture: {e}");
+                }
+                if refused == LOST_AFTER {
+                    shared.lost.store(true, Ordering::SeqCst);
+                }
+                (shown, next) = (None, Instant::now() + TRY_AGAIN * refused.min(50));
+            }
+        }
+    }
+    let mode = shared.stop_mode.load(Ordering::SeqCst);
+    if mode == StopMode::Sleep as u8 || mode == StopMode::PowerOff as u8 {
+        let _ = light.show(&vec![[0; 3]; spots.len()]);
+    }
+    if fan.is_some() && mode == StopMode::LeaveFansToBoard as u8 && let Err(e) = light.fans_to_board() {
+        eprintln!("[{name}] fans not handed back: {e}");
+    }
+}
+
+/// Feeds the temperature effect. While some device shows it: reads the chosen temperature once a
+/// second, eases the heat value (0 at the cool end of the range, 1 at the hot end) toward it and
+/// wakes the workers each time it has moved. Otherwise it sleeps until the settings change.
+fn heat_thread(shared: Arc<Shared>, fan: Option<Arc<FanShared>>) {
+    shared.threads.lock().unwrap_or_else(|e| e.into_inner()).push(std::thread::current());
+    // Without fan control running, this thread reads the temperatures itself.
+    let mut cpu: Option<Box<dyn crate::hardware::Machine>> = None;
+    let mut cpu_tried: Option<Instant> = None;
+    let mut read_at: Option<Instant> = None;
+    // The temperature in use: it follows a reading only once that is a degree away, so sensor
+    // jitter doesn't keep the lights (and this thread) busy.
+    let mut held: Option<f32> = None;
+    let (mut eased, mut told): (Option<f32>, Option<f32>) = (None, None);
+    let mut last = Instant::now();
+    while !shared.stop.load(Ordering::SeqCst) {
+        let range = {
+            let s = shared.settings.lock().unwrap_or_else(|e| e.into_inner());
+            let used = s.effect.kind == Kind::Thermal || s.overrides.values().any(|e| e.kind == Kind::Thermal);
+            used.then(|| s.thermal.clone())
+        };
+        let Some(range) = range else {
+            (read_at, held, eased) = (None, None, None);
+            std::thread::park_timeout(Duration::from_secs(3600));
+            continue;
+        };
+        if read_at.is_none_or(|t| t.elapsed() >= HEAT_READ) {
+            read_at = Some(Instant::now());
+            let (c, g) = match &fan {
+                Some(f) => {
+                    let st = f.status();
+                    (Some(st.cpu_c).filter(|c| *c > 0.0), st.gpu_c)
+                }
+                None => {
+                    if cpu.is_none() && cpu_tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                        cpu_tried = Some(Instant::now());
+                        cpu = crate::hardware::connect().ok();
+                    }
+                    (cpu.as_mut().and_then(|c| c.cpu()), crate::nvapi::gpu_temps().into_iter().reduce(f32::max))
+                }
+            };
+            let reading = match range.source {
+                HeatSource::Cpu => c.or(g),
+                HeatSource::Gpu => g.or(c),
+                HeatSource::Hottest => c.zip(g).map(|(c, g)| c.max(g)).or(c).or(g),
+            };
+            if let Some(r) = reading
+                && held.is_none_or(|h| (r - h).abs() >= 1.0)
+            {
+                held = Some(r);
+            }
+        }
+        // No temperature at all (not elevated, no NVIDIA GPU): the cool color.
+        let target = held.map_or(0.0, |h| ((h - range.low) / (range.high - range.low).max(1.0)).clamp(0.0, 1.0));
+        let dt = last.elapsed().as_secs_f32().min(0.1);
+        last = Instant::now();
+        let now = match eased {
+            // The first value is shown as it is; later ones are eased toward.
+            None => target,
+            Some(e) => {
+                let n = e + (target - e) * (1.0 - (-dt / HEAT_TAU).exp());
+                if (target - n).abs() < 0.002 { target } else { n }
+            }
+        };
+        eased = Some(now);
+        if told.is_none_or(|t| (now - t).abs() >= 0.002 || (now == target && t != target)) {
+            told = Some(now);
+            crate::effects::set_heat(now);
+            shared.heat_version.fetch_add(1, Ordering::SeqCst);
+            shared.wake_all();
+        }
+        std::thread::park_timeout(if now == target { HEAT_READ } else { HEAT_TICK });
+    }
+}
+
+/// Kernel + user CPU time this process has used so far.
+pub fn process_cpu_seconds() -> f64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut c, mut e, mut k, mut u) = (z(), z(), z(), z());
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    let secs = |t: FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7;
+    secs(k) + secs(u)
+}
+
+#[cfg(test)]
+#[path = "engine_test.rs"]
+mod tests;

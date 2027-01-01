@@ -1,0 +1,150 @@
+// The setup: three paper lanterns on a rope. They hang dark, and each finished step lights one.
+import { Theme, Btn, Switch, Caption } from "app.slint";
+
+component Lantern inherits Rectangle {
+    in property <string> letter;
+    in property <bool> lit;
+    in property <image> dark-paper;
+    in property <image> lit-paper;
+    width: 92px;
+    height: 150px;
+    property <float> glow: lit ? 1 : 0;
+    animate glow { duration: 900ms; easing: ease-out; }
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: 68px - self.height / 2;
+        width: 250px; height: 250px;
+        opacity: root.glow;
+        background: @radial-gradient(circle, #ffad4266 0%, #ff8a2b26 40%, #ff8a2b00 70%);
+    }
+    Rectangle { x: 45px; y: -14px; width: 2px; height: 16px; background: #6b4a38; }
+    Rectangle { x: 24px; y: 2px; width: 44px; height: 9px; border-radius: 2px; background: #150c09; border-width: 1px; border-color: #4f3b31; }
+    Image { y: 10px; width: 92px; height: 116px; source: root.dark-paper; }
+    Image { y: 10px; width: 92px; height: 116px; source: root.lit-paper; opacity: root.glow; }
+    Text {
+        y: 10px; width: 92px; height: 116px;
+        text: root.letter; font-size: 42px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: root.lit ? #5a1f0c : #8a6a58;
+        animate color { duration: 900ms; }
+    }
+    Rectangle { x: 24px; y: 125px; width: 44px; height: 9px; border-radius: 2px; background: #150c09; border-width: 1px; border-color: #4f3b31; }
+    Rectangle { x: 45px; y: 134px; width: 2px; height: 16px; background: root.lit ? #e4572e : #6b4a38; }
+}
+
+export component SetupWindow inherits Window {
+    title: "Akari Setup";
+    width: 680px;
+    height: 560px;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 14px;
+    background: Theme.surface-0;
+    in property <image> app-icon;
+    in property <image> dark-paper;
+    in property <image> lit-paper;
+    icon: app-icon;
+
+    /// 0 = asks, 1 = works, 2 = done, 3 = it didn't work
+    in property <int> stage;
+    in property <bool> removing;
+    in property <bool> had;
+    in property <int> step;
+    in property <string> said;
+    in property <string> version;
+    in-out property <bool> with-windows: true;
+    in-out property <bool> desktop: false;
+    in-out property <bool> service: false;
+    in-out property <bool> forget: false;
+    /// How far the wind pushes the lanterns, in pixels.
+    in property <length> wind;
+    callback go();
+    callback open();
+    callback leave();
+
+    // Removing goes the other way: the lights go out one by one.
+    function light(i: int) -> bool { return removing ? i >= step : i < step; }
+
+    Rectangle {
+        height: 250px; y: 0;
+        background: @linear-gradient(180deg, #120b1a 0%, #241420 55%, #211410 100%);
+        for s in [{ x: 60, y: 40 }, { x: 150, y: 88 }, { x: 236, y: 30 }, { x: 330, y: 62 }, { x: 452, y: 26 }, { x: 540, y: 84 }, { x: 624, y: 46 }]: Rectangle {
+            x: s.x * 1px; y: s.y * 1px; width: 2px; height: 2px; border-radius: 1px; background: #e8dcc8; opacity: 0.55;
+        }
+        Path {
+            x: 0; y: 0; width: 680px; height: 250px;
+            viewbox-width: 680; viewbox-height: 250;
+            commands: "M 0 30 Q 340 100 680 30";
+            stroke: #6b4a38; stroke-width: 2px;
+        }
+        for l[i] in ["あ", "か", "り"]: Lantern {
+            x: 124px + i * 170px + root.wind * (i == 1 ? 0.7 : 1);
+            y: i == 1 ? 78px : 70px;
+            letter: l;
+            dark-paper: root.dark-paper;
+            lit-paper: root.lit-paper;
+            lit: root.light(i);
+        }
+    }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.leave(); return accept; }
+            if (e.text == Key.Return && !root.removing && root.stage != 1) {
+                if (root.stage == 2) { root.open(); } else { root.go(); }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        y: 250px;
+        height: 310px;
+        padding: 28px;
+        padding-top: 18px;
+        spacing: 12px;
+        Text {
+            text: root.stage == 2 ? (root.removing ? "Akari is gone" : "Akari is ready")
+                : root.stage == 3 ? "That didn't work"
+                : root.stage == 1 ? (root.removing ? "Putting the lights out…" : "Lighting up…")
+                : root.removing ? "Remove Akari?" : "Akari 灯り";
+            font-size: 24px;
+            font-weight: 600;
+            color: Theme.ink;
+        }
+        Text {
+            text: root.said != "" ? root.said
+                : root.stage == 2 ? (root.removing ? "Fans are back with the mainboard." : "You find it beside the clock and in the Start menu.")
+                : root.stage == 1 ? "Windows asks once for an administrator."
+                : root.removing ? "Your fans go back to the mainboard, and your lights to what their makers gave them."
+                : root.had ? "Version " + root.version + " takes the place of the one that is there. Your settings stay." : "All the lights of your PC in one place. Version " + root.version + ".";
+            color: Theme.ink-muted;
+            wrap: word-wrap;
+        }
+        if root.stage == 0 && !root.removing: VerticalLayout {
+            spacing: 10px;
+            Switch { text: "Start with Windows"; checked: root.with-windows; toggled(v) => { root.with-windows = v; } }
+            Switch { text: "Show it on the desktop"; checked: root.desktop; toggled(v) => { root.desktop = v; } }
+            Switch { text: "Temperatures and fans"; checked: root.service; toggled(v) => { root.service = v; } }
+            HorizontalLayout {
+                padding-left: 52px;
+                Caption { text: "Adds a small Windows service that reads the processor's temperature. It needs the free driver PawnIO, which you install yourself. Lights work without it."; }
+            }
+        }
+        if root.stage == 0 && root.removing: VerticalLayout {
+            Switch { text: "Forget my settings too"; checked: root.forget; toggled(v) => { root.forget = v; } }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: end;
+            if root.stage != 1: Btn { text: root.stage == 0 ? "Cancel" : "Close"; clicked => { root.leave(); } }
+            if root.stage == 0 || root.stage == 3: Btn {
+                primary: true;
+                text: root.stage == 3 ? "Try again" : (root.removing ? "Remove" : (root.had ? "Update" : "Install"));
+                clicked => { root.go(); }
+            }
+            if root.stage == 2 && !root.removing: Btn { primary: true; text: "Open Akari"; clicked => { root.open(); } }
+        }
+    }
+}

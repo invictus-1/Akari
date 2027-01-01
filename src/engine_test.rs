@@ -1,0 +1,127 @@
+//! The workers with made-up devices: nothing real is opened here.
+
+use super::*;
+use crate::config::Config;
+use std::sync::mpsc;
+
+/// What a made-up device was told.
+#[derive(Debug, PartialEq, Clone)]
+enum Told {
+    Picture(Vec<Color>),
+    Speed(f32),
+    ToBoard,
+}
+
+struct Made {
+    zones: Vec<Zone>,
+    tell: mpsc::Sender<Told>,
+    /// Refuses everything while set.
+    broken: Arc<AtomicBool>,
+}
+
+impl Light for Made {
+    fn spots(&self) -> Vec<(f32, f32)> {
+        (0..self.zones[0].count).map(|i| (i as f32 / 9.0, 0.5)).collect()
+    }
+    fn zones(&mut self) -> &mut [Zone] {
+        &mut self.zones
+    }
+    fn show(&mut self, colors: &[Color]) -> Result<(), String> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("unplugged".into());
+        }
+        let _ = self.tell.send(Told::Picture(colors.to_vec()));
+        Ok(())
+    }
+    fn fans(&mut self, percent: f32) -> Result<(), String> {
+        let _ = self.tell.send(Told::Speed(percent));
+        Ok(())
+    }
+    fn fans_to_board(&mut self) -> Result<(), String> {
+        let _ = self.tell.send(Told::ToBoard);
+        Ok(())
+    }
+}
+
+fn made(name: &str) -> (Job, mpsc::Receiver<Told>, Arc<AtomicBool>) {
+    let (tell, told) = mpsc::channel();
+    let broken = Arc::new(AtomicBool::new(false));
+    let b = broken.clone();
+    let open = move || Ok(Box::new(Made { zones: vec![Zone { name: "Strip".into(), count: 4, most: 10, group: 1 }], tell, broken: b }) as Box<dyn Light>);
+    (Job { name: name.into(), open: Box::new(open) }, told, broken)
+}
+
+fn settings(json: serde_json::Value) -> Settings {
+    Config::merged(&Config::default(), &json).0.settings()
+}
+
+/// The next picture that is not the same as `not`.
+fn next(told: &mpsc::Receiver<Told>, not: &[Color]) -> Vec<Color> {
+    let end = Instant::now() + Duration::from_secs(5);
+    while let Ok(t) = told.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if let Told::Picture(p) = t
+            && p != not
+        {
+            return p;
+        }
+    }
+    panic!("no new picture came");
+}
+
+#[test]
+fn every_device_gets_the_look_or_its_own_and_changes_at_once() {
+    let ((a, told_a, _), (b, told_b, _)) = (made("Strip"), made("Fans"));
+    let look = |color: &str| serde_json::json!({ "effect": "static", "color": color, "device_effects": { "Fans": { "effect": "static", "color": "#00FF00" } } });
+    let e = Engine::with(settings(look("#FF0000")), vec![a, b], None).unwrap();
+    assert_eq!((next(&told_a, &[]), next(&told_b, &[])), (vec![[255, 0, 0]; 4], vec![[0, 255, 0]; 4]));
+    e.apply(settings(look("#0000FF")));
+    let t = Instant::now();
+    assert_eq!(next(&told_a, &[[255, 0, 0]; 4]), vec![[0, 0, 255]; 4]);
+    assert!(t.elapsed() < Duration::from_millis(700), "not only with the next keepalive");
+    // The person says how long the strip is.
+    let mut longer = look("#0000FF");
+    longer["zones"] = serde_json::json!({ "Strip": [99] });
+    e.apply(settings(longer));
+    assert_eq!(next(&told_a, &[[0, 0, 255]; 4]).len(), 10);
+    assert_eq!(e.zones()["Strip"][0].count, 10);
+    // Sleep: everything dark.
+    e.stop(StopMode::Sleep);
+    assert_eq!(told_a.try_iter().last(), Some(Told::Picture(vec![[0; 3]; 10])));
+}
+
+#[test]
+fn a_still_picture_is_quiet_and_a_moving_one_moves() {
+    let (a, told, _) = made("Strip");
+    let e = Engine::with(settings(serde_json::json!({ "effect": "static" })), vec![a], None).unwrap();
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(told.try_iter().count(), 1);
+    e.apply(settings(serde_json::json!({ "effect": "rainbow", "fps": 30.0, "step": 1, "speed": 2.0 })));
+    std::thread::sleep(Duration::from_millis(1000));
+    let n = told.try_iter().count();
+    assert!((5..=34).contains(&n), "{n} pictures in a second");
+    e.stop(StopMode::Leave);
+}
+
+#[test]
+fn an_unplugged_device_is_noticed_and_comes_back_and_hurts_nobody() {
+    let ((a, told_a, broken), (b, told_b, _)) = (made("Strip"), made("Fans"));
+    let bad = Job { name: "Broken".into(), open: Box::new(|| Err("no answer".into())) };
+    let worse = Job { name: "Worse".into(), open: Box::new(|| panic!("a fault of ours")) };
+    let e = Engine::with(settings(serde_json::json!({ "effect": "rainbow", "step": 1 })), vec![bad, a, worse, b], None).unwrap();
+    next(&told_a, &[]);
+    // The broken one may get its turn later than the others.
+    let end = Instant::now() + Duration::from_secs(5);
+    while !e.init_failed() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(e.init_failed() && !e.lost_device());
+    broken.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(400));
+    (told_a.try_iter().count(), told_b.try_iter().count());
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(told_a.try_iter().count(), 0);
+    assert!(told_b.try_iter().count() > 2, "the other one goes on");
+    broken.store(false, Ordering::SeqCst);
+    next(&told_a, &[]);
+    e.stop(StopMode::Leave);
+}
