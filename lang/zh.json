@@ -268,6 +268,7 @@
  "The devices": "设备",
  "The first color while the PC is cool, fading to the second as it heats up. Costs nothing while the temperature holds.": "电脑凉爽时为第一种颜色，变热时渐变为第二种。温度不变时没有任何开销。",
  "The last time Akari ran": "Akari 上次运行时",
+ "The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off.": "内存条和几乎所有显卡上的灯光，Akari 目前还无法控制。即使关闭灯光，它们也会保持自己的效果。",
  "The lights only update when the temperature moves, so holding steady costs nothing.": "灯光只在温度变化时更新，因此温度稳定时没有任何开销。",
  "The list can't be read just now. Come back in a moment.": "暂时无法读取列表。请稍后再来。",
  "The list is empty.": "列表为空。",

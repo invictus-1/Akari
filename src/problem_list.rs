@@ -4,7 +4,7 @@ pub const APP: &str = "Akari";
 /// Akari's own source files, the only names an entry may give as its place. A test compares them with the folders in `SOURCES`.
 /// The drivers in `lights` are left out on purpose: their names tell what somebody owns. They show as "other-code 0".
 pub const FILES: &[&str] = &[
-    "board.rs", "config.rs", "effects.rs", "engine.rs", "engine_test.rs", "fan.rs", "gpu.rs", "hardware.rs", "hardware_test.rs", "helper.rs", "icon.rs", "ipc.rs", "lib.rs", "pawnio.rs", "problem_list.rs",
+    "board.rs", "config.rs", "effects.rs", "engine.rs", "engine_test.rs", "fan.rs", "gpu.rs", "hardware.rs", "hardware_test.rs", "helper.rs", "icon.rs", "ipc.rs", "lib.rs", "memory.rs", "memory_test.rs", "pawnio.rs", "problem_list.rs",
     "problems.rs", "problems_test.rs", "repaint.rs", "sensors.rs", "service.rs", "setup.rs", "setup_window.rs", "smbus.rs", "trouble.rs", "update.rs", "update_tests.rs", "updates.rs", "words.rs", "words_list.rs",
 ];
 #[cfg(test)]

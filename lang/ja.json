@@ -268,6 +268,7 @@
  "The devices": "デバイス",
  "The first color while the PC is cool, fading to the second as it heats up. Costs nothing while the temperature holds.": "PCが冷えている間は1つ目の色、熱くなるにつれて2つ目の色へ。温度が変わらない間は負荷がありません。",
  "The last time Akari ran": "前回Akariが動いていたとき",
+ "The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off.": "メモリと、ほとんどのグラフィックカードのライトは、まだAkariでは操作できません。「ライトを消す」にしても、そのまま光ります。",
  "The lights only update when the temperature moves, so holding steady costs nothing.": "ライトは温度が動いたときだけ変わるので、一定なら負荷がありません。",
  "The list can't be read just now. Come back in a moment.": "今は一覧を読み取れません。少ししてからまた来てください。",
  "The list is empty.": "一覧は空です。",

@@ -1635,12 +1635,15 @@ export component AppWindow inherits Window {
                                             clicked => { root.customize-device(d.id); }
                                         }
                                     }
-                                    Pill { width: 140px; text: !d.used ? T.s("Left alone") : d.trouble == "" ? T.s("Running") : T.s("Not started"); tone: !d.used ? Theme.ink-muted : d.trouble == "" ? Theme.ok : Theme.warn; }
-                                    Switch {
+                                    Rectangle { width: 140px; Pill { x: 0px; text: !d.used ? T.s("Left alone") : d.trouble == "" ? T.s("Running") : T.s("Not started"); tone: !d.used ? Theme.ink-muted : d.trouble == "" ? Theme.ok : Theme.warn; } }
+                                    Rectangle {
                                         width: 52px;
-                                        says: T.s("Akari lights this one") + ": " + d.name;
-                                        checked: d.used;
-                                        toggled(on) => { root.use-device(d.id, on); }
+                                        Switch {
+                                            x: 0px;
+                                            says: T.s("Akari lights this one") + ": " + d.name;
+                                            checked: d.used;
+                                            toggled(on) => { root.use-device(d.id, on); }
+                                        }
                                     }
                                 }
                             }
@@ -1648,6 +1651,7 @@ export component AppWindow inherits Window {
                     }
                     if root.devices.length > 0: Caption { text: T.s("A device you switch off here keeps its own lighting, and Akari doesn't touch it."); }
                     if root.devices.length > 0: Caption { text: T.s("If a device shows other colors or flickers, close its maker's own program, such as iCUE, Synapse or MSI Center. Two programs at once paint over each other."); }
+                    Caption { text: T.s("The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off."); }
                     if root.parts.length > 0: Panel {
                         VerticalLayout {
                             padding: 16px;

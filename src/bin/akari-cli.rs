@@ -3,7 +3,8 @@
 
 use akari_core::effects::{Effect, Kind, parse_hex};
 use akari_core::engine::{self, Engine, Settings, StopMode};
-use akari_core::{config, fan, sensors};
+use akari_core::lights::{self, Light};
+use akari_core::{config, fan, memory, sensors, smbus};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -12,6 +13,9 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage:
   akari-cli scan          what is connected (only looks; opens nothing)
+  akari-cli about TEXT    how the devices with TEXT in their name describe their messages (sends nothing)
+  akari-cli memory look   where light chips answer on the memory (needs administrator; writes nothing)
+  akari-cli memory try    the memory in red for ten seconds, then its own effect again
   akari-cli known         every device Akari knows by name
   akari-cli temps         processor (needs administrator) and graphics card temperatures
   akari-cli sensors [--watch]
@@ -34,6 +38,8 @@ fn main() -> Result<()> {
             names.iter().for_each(|n| println!("{n}"));
             Ok(())
         }
+        Some("about") if args.len() == 2 => about(&args[1].to_lowercase()),
+        Some("memory") => try_memory(args.get(1).map_or("", |a| a)),
         Some("temps") => temps(),
         Some("sensors") => read_sensors(args.get(1).is_some_and(|a| a == "--watch")),
         Some("run") => run(&args[1..]),
@@ -81,6 +87,58 @@ fn scan() -> Result<()> {
         println!("Not supported yet: {}", unknown.join(", "));
     }
     Ok(())
+}
+
+fn about(name: &str) -> Result<()> {
+    let (api, found, _) = engine::look()?;
+    for f in found.iter().filter(|f| f.name.to_lowercase().contains(name)) {
+        println!("{}  interface {}  {:04X}:{:04X}", f.name, f.seen.interface, f.seen.page, f.seen.usage);
+        match lights::Line::open(&api, &f.seen) {
+            Ok(line) => {
+                let mut sizes = std::collections::BTreeMap::<(String, u8), usize>::new();
+                for f in lights::descriptor::parse(&line.about()) {
+                    let size = sizes.entry((format!("{:?}", f.kind), f.report)).or_default();
+                    *size = (*size).max((f.at + f.bits).div_ceil(8));
+                }
+                sizes.iter().for_each(|((kind, n), size)| println!("  {kind} {n}: {size} bytes"));
+            }
+            Err(e) => println!("  {e}"),
+        }
+    }
+    Ok(())
+}
+
+fn try_memory(what: &str) -> Result<()> {
+    if !matches!(what, "look" | "try") {
+        bail!("{USAGE}");
+    }
+    if engine::old_app_runs() {
+        bail!("RGB Lighting System is still running. Exit it beside the clock first.");
+    }
+    let bus = smbus::system_bus().ok_or_else(|| anyhow!("the memory's bus can't be reached: this needs an administrator and PawnIO"))?;
+    let (places, together) = memory::look(&bus);
+    let at = |p: &[u8]| p.iter().map(|a| format!("{a:02X}")).collect::<Vec<_>>().join(", ");
+    println!("Light chips at: {}. Waiting for addresses: {}.", if places.is_empty() { "none".into() } else { at(&places) }, if together { "yes" } else { "no" });
+    if what == "look" {
+        return Ok(());
+    }
+    if together || places.is_empty() {
+        bail!("Nothing was written: that isn't what we expected.");
+    }
+    let (mut m, found) = memory::Memory::open(&bus);
+    println!("{found:?}");
+    if found.sticks.is_empty() || !found.strange.is_empty() {
+        bail!("No color was sent: that isn't what we expected.");
+    }
+    let lights = m.spots().len();
+    let shown = m.show(&vec![[255, 0, 0]; lights]);
+    if shown.is_ok() {
+        println!("Red for ten seconds.");
+        std::thread::sleep(Duration::from_secs(10));
+    }
+    let back = m.release();
+    println!("Its own effect again: {}.", if back.is_ok() { "yes" } else { "no" });
+    shown.and(back).map_err(|e| anyhow!(e))
 }
 
 fn temps() -> Result<()> {

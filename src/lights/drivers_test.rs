@@ -99,7 +99,8 @@ fn hub(t: &mut Twin, m: &[u8]) {
 
 fn keyboard(t: &mut Twin, m: &[u8]) {
     match m {
-        [0, 0xD0, 0xDA, 32 | 33, 0, 0, 0, 0] => {}
+        // The older and the newer way, with the command noted down.
+        [0, 0xD0, 0xDA, c @ (32 | 33), 0, 0, 0, 0] | [1, 0xD1, 0xDA, c @ (32 | 33), 0, 0, 0, 0] => drop(t.lit.insert(200 + (m[0] == 1) as u8, vec![*c])),
         [0, 0xD0, 0xDA, 11, ..] if m.len() == 257 => drop(t.lit.insert(0, m[4..].to_vec())),
         [_, 0xD1, 0xDA, 11, ..] if m.len() >= 256 => drop(t.lit.insert(0, m[4..].to_vec())),
         _ => panic!("the keyboard doesn't know {:02X?}", &m[..8]),
@@ -233,6 +234,7 @@ fn every_key_of_both_kinds_of_wooting() {
         assert_eq!((word(2, 1), word(size.0 - 1, size.1 - 1), word(0, 0)), (0xF800, 0xFFFF, 0));
         light.release().unwrap();
         assert_eq!(t.lock().unwrap().log.last().unwrap()[3], 32);
+        assert_eq!(t.lock().unwrap().lit[&(200 + newer as u8)], [32], "{product:04X}");
     }
 }
 

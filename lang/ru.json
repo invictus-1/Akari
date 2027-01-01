@@ -268,6 +268,7 @@
  "The devices": "Устройства",
  "The first color while the PC is cool, fading to the second as it heats up. Costs nothing while the temperature holds.": "Первый цвет, пока ПК холодный, и переход ко второму, когда он нагревается. Ничего не стоит, пока температура держится.",
  "The last time Akari ran": "Прошлый запуск Akari",
+ "The lights on memory sticks, and on nearly all graphics cards, aren't Akari's yet. They keep their own, also with Lights off.": "Подсветкой планок памяти и почти всех видеокарт Akari пока не управляет. Она остаётся своей, даже когда она выключена в Akari.",
  "The lights only update when the temperature moves, so holding steady costs nothing.": "Подсветка меняется только вместе с температурой, поэтому ровная температура ничего не стоит.",
  "The list can't be read just now. Come back in a moment.": "Сейчас список не читается. Загляните чуть позже.",
  "The list is empty.": "Список пуст.",

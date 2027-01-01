@@ -71,6 +71,8 @@ struct App {
     sensors: Option<Sensors>,
     /// Asleep, shutting down or exiting: nothing may start the engine by itself.
     halted: bool,
+    /// The old app has the lights and fans; ours start when it has gone.
+    waiting: bool,
     /// Attempts to start the engine since the last resume.
     resume_tries: u32,
     /// Restarts made because a device stopped answering, since the USB devices last changed.
@@ -218,7 +220,8 @@ impl App {
         }
         // Two programs on the same lights only get in each other's way, and with fans it would be
         // worse than that.
-        if crate::engine::old_app_runs() {
+        self.waiting = crate::engine::old_app_runs();
+        if self.waiting {
             self.status = "Not running: RGB Lighting System is still running. Exit it beside the clock first.".into();
             println!("{}", self.status);
             return self.refresh_tip();
@@ -278,6 +281,18 @@ impl App {
         self.ticks = self.ticks.wrapping_add(1);
         if self.ticks % 6 == 0 && std::fs::metadata(log_path()).is_ok_and(|m| m.len() > LOG_LIMIT) {
             redirect_output();
+        }
+        // The old app doesn't notice Akari when it starts second, so Akari makes way, whoever came first.
+        if !self.halted {
+            let old = crate::engine::old_app_runs();
+            if old && self.engine.is_some() {
+                println!("RGB Lighting System was started: leaving lights and fans to it");
+                self.stop_engine(StopMode::Leave);
+                self.start_engine();
+            } else if !old && self.waiting {
+                println!("RGB Lighting System has gone");
+                self.start_engine();
+            }
         }
         // The temperature service can be there later than the lights: at the PC's start, or when it was
         // only just installed.
@@ -796,6 +811,7 @@ pub fn run() {
             lost_restarts: 0,
             retry_init: true,
             auto_restarts: vec![],
+            waiting: false,
             budget_warned: false,
             told: false,
             ticks: 0,

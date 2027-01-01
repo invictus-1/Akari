@@ -13,6 +13,7 @@ pub mod helper;
 pub mod icon;
 pub mod ipc;
 pub mod lights;
+pub mod memory;
 pub mod pawnio;
 pub mod problem_list;
 pub mod problems;

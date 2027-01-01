@@ -2,7 +2,8 @@
 //!
 //! How they talk is from the OpenRGB project: WootingV2KeyboardController.cpp and
 //! WootingV3KeyboardController.cpp by Dr_No and diogotr7,
-//! SPDX-License-Identifier: GPL-2.0-or-later.
+//! SPDX-License-Identifier: GPL-2.0-or-later. That newer firmware has another number for its commands is
+//! from Wooting's own wooting-rgb-sdk (wooting-usb.c), and an 80HE says so itself.
 
 use super::descriptor::{Kind, parse};
 use super::{AnyWire, Color, Light, Wire};
@@ -36,7 +37,7 @@ impl Wooting {
         };
         let message = if newer { fitting(about).unwrap_or((4, 2046)) } else { (0, 257) };
         let mut me = Self { wire, rows, columns, message, newer };
-        // Newer firmware may not know this message; the colors tell whether it works.
+        // Some newer firmware may not know this message; the colors tell whether it works.
         let started = me.command(START);
         me.wire.pause(Duration::from_millis(50));
         if !newer {
@@ -46,7 +47,9 @@ impl Wooting {
     }
 
     fn command(&mut self, command: u8) -> Result<(), String> {
-        self.wire.set_feature(&[0, 0xD0, 0xDA, command, 0, 0, 0, 0])
+        // Newer firmware has a number for this message too, as for the colors.
+        let (number, word) = if self.newer { (1, 0xD1) } else { (0, 0xD0) };
+        self.wire.set_feature(&[number, word, 0xDA, command, 0, 0, 0, 0])
     }
 }
 

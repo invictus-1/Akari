@@ -95,6 +95,19 @@ Say (@(Get-ChildItem $dir).Count -eq 1) "no old file is left: $((Get-ChildItem $
 Say (-not (RunLine)) 'not starting with Windows stays that way'; Say ((Get-Content $set -Raw) -match '42') 'the settings are still there'
 Start-Process $exe; Say (Until 20 { [W]::Find('Akari') -ne 0 }) 'it opens after the update'
 
+"-- the old program starts after Akari, and goes again"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Old { [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct C { public uint style; public IntPtr proc; public int a, b; public IntPtr inst, icon, cursor, back; public string menu, name; }
+[DllImport("user32", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref C c); [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint x, string c, string t, uint s, int l, int o, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr q);
+[DllImport("user32")] public static extern bool DestroyWindow(IntPtr h); [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string n); [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
+public static IntPtr Start() { var c = new C { name = "RGBLightingSystemTray", inst = GetModuleHandleW(null), proc = GetProcAddress(GetModuleHandleW("user32.dll"), "DefWindowProcW") }; RegisterClassW(ref c); return CreateWindowExW(0, c.name, "", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, c.inst, IntPtr.Zero); } }
+"@
+function Said($t) { @(Select-String -Path "$env:LOCALAPPDATA\Akari\akari.log" -Pattern $t -EA 0).Count }
+$n = Said 'Started \d+ device'; $w = [Old]::Start(); Say ($n -gt 0 -and $w -ne 0 -and (Until 14 { Said 'was started: leaving lights and fans to it' })) "Akari lets go of lights and fans ($n starts before)"
+Start-Sleep 11; Say ((Said 'Started \d+ device') -eq $n -and (Said 'was started: leaving') -eq 1) 'and keeps away while the other one runs'
+[void][Old]::DestroyWindow($w); Say (Until 14 { (Said 'Started \d+ device') -eq $n + 1 }) 'it takes them again when the other one has gone'
+
 "-- removing it quietly, as the hub does"
 md $mine -Force | Out-Null; 'x' | Set-Content "$mine\problems.txt"
 $q = (Get-ItemProperty $uninst).QuietUninstallString; $q -match '^"([^"]+)" (.*)$' | Out-Null; $c = Quiet $matches[1] $matches[2]; Say ($c -eq 0) "it ends with 0 ($c)"
