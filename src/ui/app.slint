@@ -1687,6 +1687,12 @@ export component AppWindow inherits Window {
                     PageHead {
                         title: T.s("Settings");
                         subtitle: T.s("How Akari looks, the night schedule and performance limits.");
+                        if root.installed: Switch {
+                            horizontal-stretch: 0;
+                            text: T.s("Start with Windows");
+                            checked: root.with-windows;
+                            toggled(v) => { root.set-with-windows(v); }
+                        }
                     }
                     Panel {
                         VerticalLayout {
@@ -1873,17 +1879,9 @@ export component AppWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     alignment: start;
+                                    spacing: 12px;
                                     Btn { text: T.s("Licences"); clicked => { root.open-licences(); } }
-                                }
-                                if root.installed: HorizontalLayout {
-                                    spacing: 16px;
-                                    Switch {
-                                        horizontal-stretch: 1;
-                                        text: T.s("Start with Windows");
-                                        checked: root.with-windows;
-                                        toggled(v) => { root.set-with-windows(v); }
-                                    }
-                                    Btn { horizontal-stretch: 0; text: T.s("Change the setup"); clicked => { root.open-setup(); } }
+                                    if root.installed: Btn { text: T.s("Change the setup"); clicked => { root.open-setup(); } }
                                 }
                             }
                         }

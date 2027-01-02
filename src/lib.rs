@@ -24,3 +24,4 @@ pub mod update;
 pub mod words;
 #[cfg(test)]
 mod words_list;
+pub mod zone;

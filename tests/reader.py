@@ -156,6 +156,16 @@ try:
     press('Devices', 'TabItem'); time.sleep(.5); lit = [x for x in nodes() if x['name'].startswith('Akari lights this one') and x['on']]; check(len(lit) > 2, 'each device has a switch, and it is on', lit)
     one = lit[1]; press(one['name'], one['kind']); check(until(5, lambda: len(config()['left_alone']) == 1 and has(one['name'], one['kind'], on=False)), 'a device can be left alone', config()['left_alone']); picture('4 a device left alone')
     check(one['name'].split(': ')[1] in config()['left_alone'][0], 'the right one', config()['left_alone']); press(one['name'], one['kind']); check(until(5, lambda: config()['left_alone'] == [] and has(one['name'], one['kind'], on=True)), 'and be lit again')
+    # At the top of Settings, where Akari is installed. Here it only pretends: the PC's own autostart stays as it is.
+    press('Settings', 'TabItem'); time.sleep(.5); s = [x for x in nodes() if x['name'] == 'Start with Windows']
+    if s:
+        import winreg
+        def run():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run') as k: return winreg.QueryValueEx(k, 'Akari')[0]
+            except OSError: return None
+        real, was = run(), s[0]['on']; press('Start with Windows', s[0]['kind'])
+        check(until(5, lambda: has('Start with Windows', s[0]['kind'], on=not was)), 'starting with Windows can be switched'); check(run() == real, "and this PC's own autostart is untouched")
     # `--settings`, how Seikatsu opens them: in the open window, and in a new one.
     two = subprocess.run([exe, '--settings'], env=env, timeout=20); check(two.returncode == 0 and until(5, lambda: has('Settings', 'TabItem', on=True)), 'a second start with --settings shows them in the open window')
     press('Lighting', 'TabItem'); time.sleep(.4); app.kill(); app.wait(10); app = subprocess.Popen([exe, '--settings'], env=env); check(until(30, lambda: window(app.pid)), 'it opens again'); h = window(app.pid)

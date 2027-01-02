@@ -548,7 +548,7 @@ fn heat_thread(shared: Arc<Shared>, fan: Option<Arc<FanShared>>) {
                         cpu_tried = Some(Instant::now());
                         cpu = crate::hardware::connect().ok();
                     }
-                    (cpu.as_mut().and_then(|c| c.cpu()), crate::gpu::gpu_temps().into_iter().reduce(f32::max))
+                    (cpu.as_mut().and_then(|c| c.cpu()).or_else(crate::zone::cpu), crate::gpu::gpu_temps().into_iter().reduce(f32::max))
                 }
             };
             let reading = match range.source {

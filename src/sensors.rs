@@ -83,6 +83,10 @@ impl Sensors {
         let board = self.machine.borrow_mut().as_mut().map(|m| m.readings()).unwrap_or_default();
         let (cpu, board): (Vec<_>, Vec<_>) = board.into_iter().partition(|r| r.group == "CPU");
         let mut out = cpu;
+        // Without the service: what Windows itself knows, as on many laptops.
+        if out.is_empty() && let Some(t) = crate::zone::cpu() {
+            out.push(Reading { group: "CPU".into(), label: "Reported by Windows".into(), value: t, unit: "°C" });
+        }
         let mut push = |group: &str, label: String, value: f32, unit: &'static str| {
             out.push(Reading { group: group.into(), label, value, unit });
         };
@@ -216,7 +220,7 @@ fn drive_name(h: HANDLE) -> Option<String> {
 /// Names in the readings that aren't a maker's. They travel in English and are translated where they are shown.
 pub const NAMES: &[&str] = &[
     key("Core"), key("Hot spot"), key("Memory junction"), key("Fan"), key("Fan {n}"), key("Fan {n} speed"), key("Load"), key("Drives"), key("Drive {n}"), key("Fans"),
-    key("Fan control level"), key("Motherboard"), key("Motherboard fans"), key("CMOS battery"), key("CPU package"), key("CPU_Opt fan"),
+    key("Fan control level"), key("Motherboard"), key("Motherboard fans"), key("CMOS battery"), key("CPU package"), key("Reported by Windows"), key("CPU_Opt fan"),
     // The two plain themes; the other eight keep their Japanese names.
     key("Dark"), key("Light"),
     // The parts of a device.

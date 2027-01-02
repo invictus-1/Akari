@@ -1058,6 +1058,10 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_with_windows(akari_core::setup::starts_with_windows());
     let w = ui.as_weak();
     ui.on_set_with_windows(move |on| {
+        // With the stand-in helper of a test it is only shown: the real switch belongs to the person at this PC.
+        if std::env::var_os("AKARI_PIPE").is_some() {
+            return w.unwrap().set_with_windows(on);
+        }
         if !akari_core::setup::start_with_windows(on) {
             updates::tell(akari_core::problem_list::Problem::Autostart, 0);
         }
